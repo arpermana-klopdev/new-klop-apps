@@ -19,9 +19,9 @@ Infrastructure bootstrap values remain in environment-specific `appsettings` and
 
 Development and Production appsettings are not edited by this feature. No credentials, key material, connection strings, SMTP configuration, or business flags are moved into bootstrap configuration.
 
-## RuntimeSettings source inventory
+## RuntimeSettings source inventory (22 keys)
 
-The safe management catalog contains metadata for only the following keys consumed by the current `RuntimeSettings.Load` implementation. It does not return their persisted values. Static ranges below are the typed runtime validator bounds; database metadata bounds are intersected when a proposal is validated.
+`RuntimeSettings.Load` reads 22 persisted keys. The protected catalog exposes safe metadata for the twelve entries below and never returns their persisted values. The ten restricted/manual entries after the table are deliberately not projected by key; the UI may show only aggregate persisted-metadata counts. Static ranges below are typed runtime validator bounds; database metadata bounds are intersected when a proposal is validated.
 
 | Configuration key | Type/storage | Runtime constraint | Management |
 |---|---|---|---|
@@ -39,6 +39,16 @@ The safe management catalog contains metadata for only the following keys consum
 | `database.command_timeout_seconds` | INTEGER / PLAIN | 1–120 | Metadata only; HOLD; existing v1.4 source seed has `IsEditable=0` |
 
 Presence is evaluated from current persisted metadata as `PRESENT`, `MISSING`, `INACTIVE`, or `INVALID`; no live environment was queried for this change, so actual presence is not asserted here. Policy status is separately `HOLD` unless explicitly reviewed by the owner. The v1.12 seed leaves every policy held and non-manageable. No user/role mapping or active readiness is proposed.
+
+The remaining ten loader inputs are restricted/manual and do not appear in catalog, request, approval, history, or validation-error payloads:
+
+| Runtime use | Restricted/manual handling |
+|---|---|
+| JWT issuer and audience; allowed web origin | No URI/origin validation or value projection in this feature |
+| SMTP host, port, from address, TLS flag, and optional username | No value projection, SMTP test, connection, or credential workflow; refer to the existing protected Notification Settings and owner manual checklist |
+| Optional SMTP password Key Vault reference and signing-key reference | No secret name/reference resolution or projection |
+
+An optional notification rollout gate absent from persisted configuration is reported as persisted `MISSING`, while the existing startup loader still applies its effective default-off behavior. Aggregate status is metadata-only and does not establish URI correctness, SMTP connectivity, secret resolution, or effective in-memory runtime readiness. The ten restricted entries are never named individually by the API or UI.
 
 `database.command_timeout_seconds` is the only proposed value-workflow candidate. It is an INTEGER in the 1–120 runtime range, but the existing v1.4 seed explicitly marks it non-editable. This proposal does not flip that flag or the management policy; actual draft creation/apply therefore fails closed. Candidate unlock, editable policy, and role assignment need separate owner approval.
 

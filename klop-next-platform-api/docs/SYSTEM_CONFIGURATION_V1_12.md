@@ -52,7 +52,7 @@ No new configuration key, configuration default, target row, grant, role, user, 
 
 ## Safe source inventory and readiness
 
-See [CONFIGURATION_CATALOG.md](CONFIGURATION_CATALOG.md) for all twelve safe inventory keys and the exact fixed runtime ranges. Runtime state was not queried, so the inventory does not imply any key is present, active, valid, or deployed. At request time, readiness is one of `PRESENT`, `MISSING`, `INACTIVE`, or `INVALID`; management status is separate. The new policy seed is entirely `HOLD`; the existing `database.command_timeout_seconds` row’s editability is not changed.
+See [CONFIGURATION_CATALOG.md](CONFIGURATION_CATALOG.md) for the reconciled 22-key loader inventory: twelve allowlisted safe metadata rows and ten restricted/manual keys. Runtime state was not queried, so the inventory does not imply any key is present, active, valid, or deployed. At request time, safe catalog readiness is one of `PRESENT`, `MISSING`, `INACTIVE`, or `INVALID`; management status is separate. The API may report aggregate persisted-metadata readiness counts for the ten restricted entries, but returns no per-key identity or arbitrary metadata and does not establish URI correctness, SMTP connectivity, secret resolution, or runtime readiness. An absent optional notification gate remains persisted `MISSING` while its existing startup default remains off. The new policy seed is entirely `HOLD`; the existing `database.command_timeout_seconds` row’s editability is not changed.
 
 Out-of-allowlist settings (including security/identity material, connection/JWT/signing values, SMTP details/references, and any unclassified value) are not catalog rows. The procedure returns only a count of rows outside its compiled allowlist. It does not expose arbitrary key names, descriptions, defaults, patterns, JSON, or stored values. `PLAIN` alone never permits projection.
 
@@ -81,18 +81,20 @@ Conservative default separates requester, approver, and applier: SQL rejects req
 DRAFT -> SUBMITTED -> APPROVED -> APPLIED
                   \-> REJECTED
 DRAFT or SUBMITTED -> CANCELED
+APPROVED (not applied) -> CANCELED
 ```
 
 - Only a named candidate, typed INTEGER, and canonical integer input are supported. The service and stored procedures independently constrain the key to `database.command_timeout_seconds`, runtime 1–120, current target numeric metadata, `PLAIN`, active, editable, nonsensitive, requires-approval and requires-restart.
 - Effective proposal bounds are the intersection of the fixed `RuntimeSettings` range and current source metadata bounds. Unknown types/keys and changed policy fail closed; no arbitrary regex or generic untyped handler exists.
 - Create/update/submit/decision/apply use the verified session actor and exact PLATFORM permission in both application/service and stored-procedure layers. SQL locks policy, request, and target rows and checks expected request rowversion, target rowversion/version, and policy rowversion.
 - Submit freezes request content; approval and apply are separate; apply must be separately authorized and is unique per request. It increments the existing `VersionNumber`, updates actor/time, writes applied history and audit in one transaction. Duplicate, stale, unauthorized, policy-changed, and rollback paths fail closed.
+- A requester may cancel their draft/submitted request or an approved-but-not-applied request. Cancellation of an approved request preserves the approval decision evidence, requires that evidence to match, and blocks apply; cancellation/rejection does not require the current target or policy to remain eligible. The operation never writes `SystemConfigurations`.
 - No delete or blind restore operation exists. Recovery from an applied mistake requires a new separately submitted and approved request.
 - Mutation error bodies are mapped to safe fixed messages. Reasons are constrained codes, not user notes. Audit/history contains only approved key metadata, bounded candidate integer, reason code, action/state, version, actor, and timestamps.
 
 ## API/UI projection
 
-The API uses the existing layered Application/Infrastructure/API architecture and Dapper stored-procedure boundary. Routes are under `/api/v1/platform/configurations` for permission discovery, allowlisted catalog, change requests, approvals, history, and protected lifecycle mutations. OpenAPI is the TypeScript source of truth. The UI uses accessible separate Catalog, Change Requests, Approvals, and History tabs, local-only search over returned approved rows, safe category filtering, deterministic paging, readiness/detail metadata, and permission-gated controls. A key on HOLD exposes no edit control. No raw current value is queried or displayed.
+The API uses the existing layered Application/Infrastructure/API architecture and Dapper stored-procedure boundary. Routes are under `/api/v1/platform/configurations` for permission discovery, allowlisted catalog, change requests, approvals, history, and protected lifecycle mutations. OpenAPI is the TypeScript source of truth. The UI uses accessible separate Catalog, Change Requests, Approvals, and History tabs, local-only search over returned approved rows, safe category filtering, deterministic paging, readiness/detail metadata, and permission-gated controls. Safe request rows carry server-derived per-actor eligibility booleans; UI actions are not offered for another actor's draft, self-approval, or an ineligible/stale apply. Apply requires explicit confirmation. History-only access is separately permission-gated and does not require catalog-read permission. A key on HOLD exposes no edit control. No raw current value is queried or displayed.
 
 ## SQL file map and proposed execution order
 
@@ -104,7 +106,8 @@ No script in this package has been run.
 4. `003_configuration_permissions_APPROVAL_TEMPLATE.sql` — PLATFORM permission definitions and HOLD/unassigned matrix metadata; no mappings.
 5. `004_configuration_authorization_delta_APPROVAL_TEMPLATE.sql` — guarded addendum to both existing authorization procedures.
 6. `005_configuration_postdeploy_READONLY.sql` — metadata/status/count checks; no raw values.
-7. `database/security/v1.12_configuration_runtime_grants_APPROVAL_TEMPLATE.sql` — exact EXECUTE-only grant list for the seven v1.12 procedures, only after the owner confirms the existing runtime database principal. Never grants direct table access, creates principals, or changes memberships.
+7. `database/security/v1.12_configuration_runtime_grants_READONLY.sql` — inspect exact EXECUTE grants and report broad/elevated effective-permission caveats without exposing member identities.
+8. `database/security/v1.12_configuration_runtime_grants_APPROVAL_TEMPLATE.sql` — exact EXECUTE-only grant list for the seven v1.12 procedures, restricted to the existing `klop_app_runtime` role and an owner-confirmed existing direct member. Never grants direct table access, creates principals, or changes memberships.
 
 The templates default to refusal and require a separately approved Development target, explicit ticket, and apply flag. Scripts check prerequisites and object collisions; a collision or partial state requires owner/DBA reconciliation, not an overwrite. Procedure definitions are versioned and re-applicable after reviewed correction; do not restore configuration blindly. SQL Server rollback/UAT/recovery is an owner/DBA operation and remains unperformed. No SQL Server test database is created.
 
@@ -112,13 +115,13 @@ The templates default to refusal and require a separately approved Development t
 
 | Check | Evidence | Limitation |
 |---|---|---|
-| API build | `dotnet build src/KLOP.Platform.Api/KLOP.Platform.Api.csproj --configuration Release` — succeeded, 0 warnings, 0 errors | Compile only; no SQL/API startup |
-| Backend isolated tests | `dotnet test tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release` — 170 passed, 0 failed | Fake repository/contract tests; no SQL Server |
-| Frontend | `npm run api:types`, `npm run typecheck`, `npm test -- --run`, `npm run build` — succeeded; 15 test files / 100 tests passed | Local contract/type/unit/build only; build reports existing third-party Rollup comment warnings |
-| SQL scripts | Static SQL contract tests included in backend suite passed; scripts manually reviewed | No SQL parse/compile/execution evidence |
-| CI / deployment | KLOP CI run `46125362817` on commit `29e3d2d` completed with `action_required`; it had 0 jobs and the failed-job log query reported no failed jobs | GitHub did not execute CI jobs; approval is required before CI evidence exists. No live deployment/UAT claim |
+| API build | `dotnet build klop-next-platform-api/src/KLOP.Platform.Api/KLOP.Platform.Api.csproj --configuration Release --no-restore` — succeeded, 0 warnings, 0 errors | Compile only; no SQL/API startup |
+| Backend isolated tests | `dotnet test klop-next-platform-api/tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release` — 171 passed, 0 failed | Includes fake-service and static SQL contract checks; no SQL Server |
+| Frontend | `npm ci` (lockfile), `npm run api:types`, `npm run typecheck`, `npm test -- --run`, `npm run build` — succeeded; 15 test files / 100 tests passed | Local contract/type/unit/build only; build reports third-party Rollup comment warnings |
+| SQL scripts | Static SQL contract tests passed; read-only preflight/postdeploy/grant checks strengthened | No SQL parse/compile/execution evidence; scripts were not run |
+| CI / deployment | Latest observed KLOP CI run `46125516420` on prior head `abe1771` completed `action_required` with zero jobs; corrected changes require a new run/approval | GitHub did not execute CI jobs. No live deployment/UAT claim |
 
-The repository's separate `scripts/validate_static.py` check remains a known unrelated failure: it references the removed legacy `src/KLOP.Platform.Infrastructure/KlopRepository.cs` path. It was not changed as part of this issue. No model identity has been confirmed from task evidence: **UNVERIFIED**.
+The repository's separate `scripts/validate_static.py` check remains a known unrelated failure: it references the removed legacy `src/KLOP.Platform.Infrastructure/KlopRepository.cs` path. It was not changed as part of this issue. Actual model identity is not evidenced: **UNVERIFIED**.
 
 ## Owner decisions still required
 

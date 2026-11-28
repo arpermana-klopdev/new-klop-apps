@@ -30,6 +30,8 @@ public sealed class SystemConfigurationService(
         long actorUserId, Guid sessionId, CancellationToken cancellationToken)
     {
         ValidatePage(pageNumber, pageSize);
+        if (status is null)
+            throw new ArgumentException("The request status filter is invalid.");
         var normalizedStatus = status.Trim().ToUpperInvariant();
         if (normalizedStatus is not ("ALL" or "DRAFT" or "SUBMITTED" or "APPROVED" or "REJECTED" or "CANCELED" or "APPLIED"))
             throw new ArgumentException("The request status filter is invalid.");
@@ -90,6 +92,7 @@ public sealed class SystemConfigurationService(
         SystemConfigurationDraftRequest request, long actorUserId, Guid sessionId, RequestMetadata metadata,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
         ValidateCandidate(request.ConfigurationKey, request.ProposedInteger);
         ValidateReason(request.ReasonCode);
         if (request.ExpectedVersionNumber < 1)
@@ -104,6 +107,7 @@ public sealed class SystemConfigurationService(
         Guid requestId, SystemConfigurationDraftUpdate request, long actorUserId, Guid sessionId,
         RequestMetadata metadata, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
         ValidateCandidate("database.command_timeout_seconds", request.ProposedInteger);
         ValidateReason(request.ReasonCode);
         var requestVersion = DecodeConcurrencyVersion(request.RequestConcurrencyVersion);
@@ -116,6 +120,9 @@ public sealed class SystemConfigurationService(
         Guid requestId, string action, SystemConfigurationDecisionRequest request,
         long actorUserId, Guid sessionId, RequestMetadata metadata, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        if (action is null || request.Decision is null)
+            throw new ArgumentException("The requested configuration transition is invalid.");
         var normalizedAction = action.Trim().ToUpperInvariant();
         var decision = request.Decision.Trim().ToUpperInvariant();
         var permission = normalizedAction switch
@@ -136,6 +143,7 @@ public sealed class SystemConfigurationService(
         Guid requestId, SystemConfigurationTransitionRequest request,
         long actorUserId, Guid sessionId, RequestMetadata metadata, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
         var version = DecodeConcurrencyVersion(request.RequestConcurrencyVersion);
         return WithPermission(SystemConfigurationPermissions.Apply,
             () => repository.Apply(requestId, version, actorUserId, sessionId, metadata, cancellationToken),

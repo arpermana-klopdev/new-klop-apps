@@ -52,6 +52,18 @@ export function SystemConfigurationPage() {
     retry: false,
   });
   const canRead = access.isSuccess && !access.isFetching && access.data.canRead;
+  const canAccessPage = access.isSuccess && !access.isFetching &&
+    (access.data.canRead || access.data.canReadHistory);
+  const authorizedViews = views.filter(({ id }) =>
+    (id !== "catalog" && id !== "requests") || access.data?.canRead === true,
+  ).filter(({ id }) =>
+    id !== "approvals" || access.data?.canApprove === true && access.data?.canRead === true,
+  ).filter(({ id }) =>
+    id !== "history" || access.data?.canReadHistory === true,
+  );
+  const activeView = authorizedViews.some((item) => item.id === view)
+    ? view
+    : authorizedViews[0]?.id ?? "catalog";
   const catalog = useQuery({
     queryKey: ["platform-system-configuration", "catalog", category, pageNumber],
     queryFn: () => getSystemConfigurationCatalog({
@@ -59,25 +71,25 @@ export function SystemConfigurationPage() {
       pageNumber,
       pageSize: 25,
     }),
-    enabled: canRead && view === "catalog",
+    enabled: canRead && activeView === "catalog",
     retry: false,
   });
   const requests = useQuery({
     queryKey: ["platform-system-configuration", "requests", pageNumber],
     queryFn: () => getSystemConfigurationRequests("ALL", pageNumber),
-    enabled: canRead && view === "requests",
+    enabled: canRead && activeView === "requests",
     retry: false,
   });
   const approvals = useQuery({
     queryKey: ["platform-system-configuration", "approvals", pageNumber],
     queryFn: () => getSystemConfigurationApprovals(pageNumber),
-    enabled: canRead && access.data?.canApprove === true && view === "approvals",
+    enabled: canRead && access.data?.canApprove === true && activeView === "approvals",
     retry: false,
   });
   const history = useQuery({
     queryKey: ["platform-system-configuration", "history", pageNumber],
     queryFn: () => getSystemConfigurationHistory(pageNumber),
-    enabled: canRead && access.data?.canReadHistory === true && view === "history",
+    enabled: canAccessPage && access.data?.canReadHistory === true && activeView === "history",
     retry: false,
   });
   const mutation = useMutation({
@@ -90,11 +102,6 @@ export function SystemConfigurationPage() {
     },
   });
 
-  const authorizedViews = views.filter(({ id }) =>
-    id !== "approvals" || access.data?.canApprove === true,
-  ).filter(({ id }) =>
-    id !== "history" || access.data?.canReadHistory === true,
-  );
   const error = mutation.isError ? toApiRequestError(mutation.error) : null;
 
   function chooseView(next: View) {
@@ -137,6 +144,9 @@ export function SystemConfigurationPage() {
 
   function transitionRequest(item: SystemConfigurationRequestItem, action: "submit" | "cancel" | "apply") {
     if (!item.requestConcurrencyVersion) return;
+    if (action === "apply" &&
+        !window.confirm(`Apply the approved value ${item.proposedInteger} for ${item.configurationKey}? The service will not restart automatically.`))
+      return;
     const request = { requestConcurrencyVersion: item.requestConcurrencyVersion };
     const operation = action === "submit"
       ? () => submitSystemConfigurationDraft(item.requestId, request)
@@ -179,22 +189,22 @@ export function SystemConfigurationPage() {
           <div role="status" aria-label="Checking configuration permissions"><Skeleton className="h-20" /></div>
         ) : access.isError ? (
           <Notice>Configuration capability could not be verified. {toApiRequestError(access.error).message}</Notice>
-        ) : !access.data.canRead ? (
-          <Notice>You do not have permission to read the protected configuration catalog.</Notice>
+        ) : !canAccessPage ? (
+          <Notice>You do not have permission to read the protected configuration catalog or its history.</Notice>
         ) : (
           <>
             <div role="tablist" aria-label="Configuration management views" className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-700">
               {authorizedViews.map((item) => (
                 <button key={item.id} id={`configuration-tab-${item.id}`} type="button" role="tab"
-                  aria-selected={view === item.id} aria-controls={`configuration-panel-${item.id}`}
-                  tabIndex={view === item.id ? 0 : -1}
+                  aria-selected={activeView === item.id} aria-controls={`configuration-panel-${item.id}`}
+                  tabIndex={activeView === item.id ? 0 : -1}
                   className="border-b-2 px-3 py-2 text-sm font-medium aria-selected:border-brand-600 aria-selected:text-brand-700 dark:aria-selected:text-brand-300"
                   onClick={() => chooseView(item.id)}>{item.label}</button>
               ))}
             </div>
-            <div id={`configuration-panel-${view}`} role="tabpanel"
-              aria-labelledby={`configuration-tab-${view}`} tabIndex={0}>
-              {view === "catalog" && (
+            <div id={`configuration-panel-${activeView}`} role="tabpanel"
+              aria-labelledby={`configuration-tab-${activeView}`} tabIndex={0}>
+              {activeView === "catalog" && canRead && (
                 <CatalogView query={catalog} category={category} search={search}
                   onCategory={(value) => { setCategory(value); setPageNumber(1); }}
                   onSearch={(value) => { setSearch(value); setPageNumber(1); }}
@@ -205,18 +215,18 @@ export function SystemConfigurationPage() {
                   reasonCode={reasonCode} onReason={setReasonCode}
                   onCreate={createDraft} busy={mutation.isPending} />
               )}
-              {view === "requests" && (
+              {activeView === "requests" && canRead && (
                 <RequestsView query={requests} pageNumber={pageNumber} onPage={setPageNumber}
                   access={access.data} selectedDraft={selectedDraft} onSelectDraft={setSelectedDraft}
                   proposedInteger={proposedInteger} onValue={setProposedInteger}
                   reasonCode={reasonCode} onReason={setReasonCode} onEdit={editDraft}
                   onTransition={transitionRequest} busy={mutation.isPending} />
               )}
-              {view === "approvals" && (
+              {activeView === "approvals" && canRead && access.data.canApprove && (
                 <RequestsView query={approvals} pageNumber={pageNumber} onPage={setPageNumber}
                   access={access.data} approvals onDecision={decideRequest} busy={mutation.isPending} />
               )}
-              {view === "history" && (
+              {activeView === "history" && access.data.canReadHistory && (
                 <HistoryView query={history} pageNumber={pageNumber} onPage={setPageNumber} />
               )}
             </div>
@@ -277,6 +287,18 @@ function CatalogView({
         </label>
         {query.data && <p className="text-xs text-slate-500">Unclassified keys withheld: {query.data.unclassifiedCount}</p>}
       </div>
+      {query.data && (
+        <aside className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <p>
+            Ten owner-managed runtime settings are excluded from key-level views. Aggregate persisted-metadata counts only:
+            {` ${query.data.manualSettingsMetadataPresentCount} present, ${query.data.manualSettingsMissingCount} missing, ${query.data.manualSettingsInactiveCount} inactive, ${query.data.manualSettingsInvalidCount} invalid, ${query.data.manualSettingsOptionalAbsentCount} optional absent.`}
+            This does not validate SMTP connectivity, secret references, URI semantics, or live runtime state.
+          </p>
+          <Link className="mt-2 inline-block underline" to="/platform-setup/notifications">
+            Review approved notification settings metadata
+          </Link>
+        </aside>
+      )}
       {query.isPending || query.isFetching ? (
         <div role="status" aria-label="Loading configuration catalog"><Skeleton className="h-28" /></div>
       ) : query.isError ? (
@@ -300,7 +322,11 @@ function CatalogView({
                   <tr key={row.configurationKey} className="border-b border-slate-100 dark:border-slate-800">
                     <th scope="row" className="p-2 font-mono text-xs">{row.configurationKey}</th>
                     <td className="p-2">{row.category} · {row.valueType} / {row.storageType}</td>
-                    <td className="p-2"><StatusBadge value={row.readiness} /></td>
+                    <td className="p-2">
+                      <StatusBadge value={row.readiness} />
+                      {row.configurationKey.startsWith("notification.") && row.readiness === "MISSING" &&
+                        <span className="block text-xs text-slate-500">Optional gate defaults off at startup</span>}
+                    </td>
                     <td className="p-2"><StatusBadge value={row.isEditable ? row.managementStatus : "HOLD"} /></td>
                     <td className="p-2">{row.versionNumber ?? "—"} · {row.requiresRestart ? "Restart required" : "No restart flag"}</td>
                     <td className="p-2">{row.minimum ?? "—"}{row.maximum !== null ? `–${row.maximum}` : ""}</td>
@@ -386,21 +412,21 @@ function RequestsView({
               <td className="p-2">{item.updatedAtUtc ? new Date(item.updatedAtUtc).toLocaleString() : new Date(item.createdAtUtc).toLocaleString()}</td>
               <td className="p-2">
                 <div className="flex flex-wrap gap-2">
-                  {!approvals && item.status === "DRAFT" && access.canEditRequest && onSelectDraft && (
+                  {!approvals && item.status === "DRAFT" && item.canEdit && access.canEditRequest && onSelectDraft && (
                     <Button size="sm" variant="secondary" onClick={() => {
                       onSelectDraft(item);
                       onValue?.(String(item.proposedInteger ?? ""));
                     }}>Edit draft</Button>
                   )}
-                  {!approvals && item.status === "DRAFT" && access.canSubmit &&
+                  {!approvals && item.status === "DRAFT" && item.canSubmit && access.canSubmit &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "submit")}>Submit</Button>}
-                  {!approvals && ["DRAFT", "SUBMITTED"].includes(item.status) && access.canCancel &&
+                  {!approvals && ["DRAFT", "SUBMITTED"].includes(item.status) && item.canCancel && access.canCancel &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "cancel")}>Cancel</Button>}
-                  {approvals && item.status === "SUBMITTED" && access.canApprove && <>
+                  {approvals && item.status === "SUBMITTED" && item.canApprove && access.canApprove && <>
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDecision?.(item, "APPROVE")}>Approve</Button>
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDecision?.(item, "REJECT")}>Reject</Button>
+                    <Button size="sm" variant="secondary" disabled={busy || !item.canReject} onClick={() => onDecision?.(item, "REJECT")}>Reject</Button>
                   </>}
-                  {!approvals && item.status === "APPROVED" && access.canApply &&
+                  {!approvals && item.status === "APPROVED" && item.canApply && access.canApply &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "apply")}>Apply</Button>}
                   {item.status === "APPLIED" && <span className="text-xs text-slate-500">Restart not automatic</span>}
                 </div>
@@ -441,20 +467,22 @@ function HistoryView({
   if (query.isError)
     return <Notice>Configuration history could not be loaded. {toApiRequestError(query.error).message}</Notice>;
   if (!query.data?.items.length)
-    return <p className="py-5 text-sm text-slate-500">No applied configuration history was returned.</p>;
+    return <p className="py-5 text-sm text-slate-500">No approval decisions or applied configuration history were returned.</p>;
   return (
     <>
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
-          <caption className="sr-only">Applied history for explicitly classified configurations.</caption>
+          <caption className="sr-only">Safe approval decisions and applied history for explicitly classified configurations.</caption>
           <thead><tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700">
             <th scope="col" className="p-2">Key</th><th scope="col" className="p-2">Version</th>
+            <th scope="col" className="p-2">Event</th>
             <th scope="col" className="p-2">Applied integer</th><th scope="col" className="p-2">Reason</th>
             <th scope="col" className="p-2">Actor</th><th scope="col" className="p-2">Occurred</th></tr></thead>
           <tbody>{query.data.items.map((item) => (
             <tr key={item.historyId} className="border-b border-slate-100 dark:border-slate-800">
               <th scope="row" className="p-2 font-mono text-xs">{item.configurationKey}</th>
-              <td className="p-2">{item.versionNumber}</td><td className="p-2">{item.appliedInteger ?? "—"}</td>
+              <td className="p-2">{item.versionNumber}</td><td className="p-2">{item.changeType}</td>
+              <td className="p-2">{item.appliedInteger ?? "—"}</td>
               <td className="p-2">{item.reasonCode}</td><td className="p-2">{item.actorUserId}</td>
               <td className="p-2">{new Date(item.occurredAtUtc).toLocaleString()}</td>
             </tr>

@@ -39,7 +39,12 @@ public sealed record SystemConfigurationCatalogPage(
     int PageNumber,
     int PageSize,
     long TotalCount,
-    long UnclassifiedCount);
+    long UnclassifiedCount,
+    long ManualSettingsMetadataPresentCount,
+    long ManualSettingsMissingCount,
+    long ManualSettingsInactiveCount,
+    long ManualSettingsInvalidCount,
+    long ManualSettingsOptionalAbsentCount);
 
 public sealed record SystemConfigurationRequestItem(
     Guid RequestId,
@@ -50,7 +55,13 @@ public sealed record SystemConfigurationRequestItem(
     string ReasonCode,
     DateTime CreatedAtUtc,
     DateTime? UpdatedAtUtc,
-    string? RequestConcurrencyVersion);
+    string? RequestConcurrencyVersion,
+    bool CanEdit,
+    bool CanSubmit,
+    bool CanCancel,
+    bool CanApprove,
+    bool CanReject,
+    bool CanApply);
 
 public sealed record SystemConfigurationRequestPage(
     IReadOnlyList<SystemConfigurationRequestItem> Items,
@@ -150,6 +161,12 @@ public sealed class SystemConfigurationRequestRow
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
     public byte[]? RequestConcurrencyVersion { get; set; }
+    public bool CanEdit { get; set; }
+    public bool CanSubmit { get; set; }
+    public bool CanCancel { get; set; }
+    public bool CanApprove { get; set; }
+    public bool CanReject { get; set; }
+    public bool CanApply { get; set; }
 }
 
 public sealed class SystemConfigurationHistoryRow

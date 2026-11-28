@@ -4377,6 +4377,16 @@ export interface components {
             totalCount: number;
             /** Format: int64 */
             unclassifiedCount: number;
+            /** Format: int64 */
+            manualSettingsMetadataPresentCount: number;
+            /** Format: int64 */
+            manualSettingsMissingCount: number;
+            /** Format: int64 */
+            manualSettingsInactiveCount: number;
+            /** Format: int64 */
+            manualSettingsInvalidCount: number;
+            /** Format: int64 */
+            manualSettingsOptionalAbsentCount: number;
         };
         SystemConfigurationRequestItem: {
             /** Format: uuid */
@@ -4393,6 +4403,12 @@ export interface components {
             updatedAtUtc?: string | null;
             /** Format: byte */
             requestConcurrencyVersion?: string | null;
+            canEdit: boolean;
+            canSubmit: boolean;
+            canCancel: boolean;
+            canApprove: boolean;
+            canReject: boolean;
+            canApply: boolean;
         };
         SystemConfigurationRequestPage: {
             items: components["schemas"]["SystemConfigurationRequestItem"][];

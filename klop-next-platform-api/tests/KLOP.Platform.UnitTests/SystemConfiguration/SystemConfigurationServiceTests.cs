@@ -62,6 +62,25 @@ public sealed class SystemConfigurationServiceTests
     }
 
     [Fact]
+    public async Task DeniedDraftPermissionDoesNotReachTheRepository()
+    {
+        var repository = new FakeConfigurationRepository();
+        var permissions = new FakePlatformPermissionRepository
+        {
+            DeniedPermission = SystemConfigurationPermissions.RequestCreate
+        };
+        var service = new SystemConfigurationService(repository, permissions);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateDraft(
+            new SystemConfigurationDraftRequest("database.command_timeout_seconds", 60, 1,
+                "AQIDBAUGBwg=", "ROUTINE_MAINTENANCE"),
+            12, Guid.NewGuid(), new RequestMetadata("request", Guid.NewGuid()), CancellationToken.None));
+
+        Assert.Equal(0, repository.CreateDraftCalls);
+        Assert.Equal(SystemConfigurationPermissions.RequestCreate, Assert.Single(permissions.Validated));
+    }
+
+    [Fact]
     public async Task ApprovalQueueRequiresReadAndIndependentApprovePermission()
     {
         var repository = new FakeConfigurationRepository();
@@ -109,7 +128,7 @@ public sealed class SystemConfigurationServiceTests
 
         public Task<SystemConfigurationCatalogPage> GetCatalog(string? category, int pageNumber, int pageSize,
             long actorUserId, Guid sessionId, CancellationToken cancellationToken) =>
-            Task.FromResult(new SystemConfigurationCatalogPage([], pageNumber, pageSize, 0, 0));
+            Task.FromResult(new SystemConfigurationCatalogPage([], pageNumber, pageSize, 0, 0, 0, 0, 0, 0, 0));
 
         public Task<SystemConfigurationRequestPage> GetRequests(string status, int pageNumber, int pageSize,
             long actorUserId, Guid sessionId, CancellationToken cancellationToken)

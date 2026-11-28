@@ -3730,7 +3730,7 @@ components:
         minimum: { type: number, nullable: true }
         maximum: { type: number, nullable: true }
     SystemConfigurationCatalogPage:
-      required: [items, pageNumber, pageSize, totalCount, unclassifiedCount]
+      required: [items, pageNumber, pageSize, totalCount, unclassifiedCount, manualSettingsMetadataPresentCount, manualSettingsMissingCount, manualSettingsInactiveCount, manualSettingsInvalidCount, manualSettingsOptionalAbsentCount]
       type: object
       properties:
         items:
@@ -3740,8 +3740,13 @@ components:
         pageSize: { type: integer }
         totalCount: { type: integer, format: int64 }
         unclassifiedCount: { type: integer, format: int64 }
+        manualSettingsMetadataPresentCount: { type: integer, format: int64 }
+        manualSettingsMissingCount: { type: integer, format: int64 }
+        manualSettingsInactiveCount: { type: integer, format: int64 }
+        manualSettingsInvalidCount: { type: integer, format: int64 }
+        manualSettingsOptionalAbsentCount: { type: integer, format: int64 }
     SystemConfigurationRequestItem:
-      required: [requestId, configurationKey, status, reasonCode, createdAtUtc]
+      required: [requestId, configurationKey, status, reasonCode, createdAtUtc, canEdit, canSubmit, canCancel, canApprove, canReject, canApply]
       type: object
       properties:
         requestId: { type: string, format: uuid }
@@ -3753,6 +3758,12 @@ components:
         createdAtUtc: { type: string, format: date-time }
         updatedAtUtc: { type: string, format: date-time, nullable: true }
         requestConcurrencyVersion: { type: string, format: byte, nullable: true }
+        canEdit: { type: boolean }
+        canSubmit: { type: boolean }
+        canCancel: { type: boolean }
+        canApprove: { type: boolean }
+        canReject: { type: boolean }
+        canApply: { type: boolean }
     SystemConfigurationRequestPage:
       required: [items, pageNumber, pageSize, totalCount]
       type: object

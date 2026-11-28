@@ -28,7 +28,10 @@ public sealed partial class KlopRepository
             row.IsEditable, row.RequiresApproval, row.RequiresRestart, row.VersionNumber,
             row.ConcurrencyVersion is null ? null : Convert.ToBase64String(row.ConcurrencyVersion),
             row.CreatedAtUtc, row.UpdatedAtUtc, row.Minimum, row.Maximum)).ToArray(),
-            pageNumber, pageSize, counts.TotalCount, counts.UnclassifiedCount);
+            pageNumber, pageSize, counts.TotalCount, counts.UnclassifiedCount,
+            counts.ManualSettingsMetadataPresentCount, counts.ManualSettingsMissingCount,
+            counts.ManualSettingsInactiveCount, counts.ManualSettingsInvalidCount,
+            counts.ManualSettingsOptionalAbsentCount);
     }
 
     public async Task<SystemConfigurationRequestPage> GetRequests(
@@ -50,7 +53,8 @@ public sealed partial class KlopRepository
         return new SystemConfigurationRequestPage(rows.Select(row => new SystemConfigurationRequestItem(
             row.RequestId, row.ConfigurationKey, row.Status, row.ProposedInteger, row.ExpectedVersionNumber,
             row.ReasonCode, row.CreatedAtUtc, row.UpdatedAtUtc,
-            row.RequestConcurrencyVersion is null ? null : Convert.ToBase64String(row.RequestConcurrencyVersion)))
+            row.RequestConcurrencyVersion is null ? null : Convert.ToBase64String(row.RequestConcurrencyVersion),
+            row.CanEdit, row.CanSubmit, row.CanCancel, row.CanApprove, row.CanReject, row.CanApply))
             .ToArray(), pageNumber, pageSize, count);
     }
 
@@ -151,5 +155,10 @@ public sealed partial class KlopRepository
     {
         public long TotalCount { get; set; }
         public long UnclassifiedCount { get; set; }
+        public long ManualSettingsMetadataPresentCount { get; set; }
+        public long ManualSettingsMissingCount { get; set; }
+        public long ManualSettingsInactiveCount { get; set; }
+        public long ManualSettingsInvalidCount { get; set; }
+        public long ManualSettingsOptionalAbsentCount { get; set; }
     }
 }

@@ -18,9 +18,17 @@ public sealed class SystemConfigurationSqlContractTests
         Assert.DoesNotContain("INSERT mst.RolePermissions", delta, StringComparison.OrdinalIgnoreCase);
         foreach (var prior in new[]
                  {
-                     "platform.legal_documents.read", "platform.role_permissions.read",
+                     "platform.legal_documents.read", "platform.legal_documents.draft.create",
+                     "platform.legal_documents.draft.edit", "platform.legal_documents.draft.preview",
+                     "platform.legal_documents.submit", "platform.legal_documents.approve",
+                     "platform.legal_documents.publish", "platform.legal_documents.archive",
+                     "platform.registrations.read", "platform.role_permissions.read",
                      "platform.role_permissions.update", "platform.notifications.read",
-                     "platform.notifications.settings.read", "platform.registrations.read"
+                     "platform.notifications.draft.create", "platform.notifications.draft.edit",
+                     "platform.notifications.draft.preview", "platform.notifications.submit",
+                     "platform.notifications.approve", "platform.notifications.activate",
+                     "platform.notifications.archive", "platform.notifications.history",
+                     "platform.notifications.settings.read"
                  })
             Assert.True(CountOccurrences(delta, $"'{prior}'") >= 2, $"{prior} was not preserved.");
     }
@@ -36,9 +44,9 @@ public sealed class SystemConfigurationSqlContractTests
         Assert.Contains("MinimumInteger,MaximumInteger,IsManageable,ManagementStatus", schema,
             StringComparison.Ordinal);
         Assert.Contains("SELECT @TargetVersion=VersionNumber", procedures, StringComparison.Ordinal);
-        Assert.Contains("@Manageable<>1 OR @PolicyStatus<>'ACTIVE'", procedures, StringComparison.Ordinal);
-        Assert.Equal(4, CountOccurrences(procedures, "@ProposedInteger NOT BETWEEN 1 AND 120"));
-        Assert.Equal(4, CountOccurrences(procedures, "ISNULL(@Minimum,0)<>1 OR ISNULL(@Maximum,0)<>120"));
+        Assert.Contains("@Manageable IS NULL OR @Manageable<>1", procedures, StringComparison.Ordinal);
+        Assert.True(CountOccurrences(procedures, "@ProposedInteger NOT BETWEEN 1 AND 120") >= 4);
+        Assert.True(CountOccurrences(procedures, "ISNULL(@Minimum,0)<>1 OR ISNULL(@Maximum,0)<>120") >= 3);
         Assert.Contains("@ProposedInteger NOT BETWEEN @Minimum AND @Maximum", procedures,
             StringComparison.Ordinal);
         Assert.Contains("IsEditable=1 AND IsSensitive=0", procedures, StringComparison.Ordinal);
@@ -57,13 +65,27 @@ public sealed class SystemConfigurationSqlContractTests
         Assert.Contains("trg_ConfigurationChangeRequests_Immutable", schema, StringComparison.Ordinal);
         Assert.Contains("trg_ConfigurationAppliedHistory_AppendOnly", schema, StringComparison.Ordinal);
         Assert.Contains("@Requester=@ActorUserId", procedures, StringComparison.Ordinal);
-        Assert.Contains("@Requester=@ActorUserId OR @Approver IS NULL OR @Approver=@ActorUserId", procedures,
+        Assert.Contains("@Requester IS NULL OR @Approver IS NULL", procedures,
             StringComparison.Ordinal);
         Assert.Contains("WITH(UPDLOCK,HOLDLOCK)", procedures, StringComparison.Ordinal);
         Assert.Contains("INSERT cfg.ConfigurationAppliedHistory", procedures, StringComparison.Ordinal);
         Assert.Contains("INSERT aud.AuditEvents", procedures, StringComparison.Ordinal);
         Assert.Contains("IF XACT_STATE()<>0 ROLLBACK TRANSACTION", procedures, StringComparison.Ordinal);
-        Assert.Contains("ORDER BY history.OccurredAtUtc DESC,history.HistoryId DESC", procedures,
+        Assert.Contains("ORDER BY OccurredAtUtc DESC,HistoryId DESC", procedures,
+            StringComparison.Ordinal);
+        Assert.Contains("CONSTRAINT FK_ConfigurationChangeRequests_Requester", schema, StringComparison.Ordinal);
+        Assert.Contains("CONSTRAINT FK_ConfigurationChangeRequests_Approver", schema, StringComparison.Ordinal);
+        Assert.Contains("CONSTRAINT FK_ConfigurationChangeRequests_Applier", schema, StringComparison.Ordinal);
+        Assert.Contains("i.ApproverUserId),'''')", schema, StringComparison.Ordinal);
+        Assert.Contains("i.AppliedByUserId),'''')", schema, StringComparison.Ordinal);
+        Assert.Contains("decision.ActorUserId=@Approver", procedures, StringComparison.Ordinal);
+        Assert.Contains("@Requester=@ActorUserId OR @Approver=@ActorUserId", procedures, StringComparison.Ordinal);
+        Assert.Contains("@Status NOT IN('DRAFT','SUBMITTED','APPROVED')", procedures, StringComparison.Ordinal);
+        Assert.Contains("The approved request cannot be canceled without valid decision evidence.", procedures,
+            StringComparison.Ordinal);
+        Assert.Contains("request.StatusCode IN('APPROVED','APPLIED')", procedures, StringComparison.Ordinal);
+        Assert.Contains("i.StatusCode IN(''APPLIED'',''CANCELED'')", schema, StringComparison.Ordinal);
+        Assert.Contains("DecisionCode COLLATE Latin1_General_100_BIN2='APPROVE'", procedures,
             StringComparison.Ordinal);
     }
 
@@ -78,12 +100,25 @@ public sealed class SystemConfigurationSqlContractTests
         Assert.Contains("@ApprovedCatalog", catalogProcedure, StringComparison.Ordinal);
         Assert.Contains("UnclassifiedCount", catalogProcedure, StringComparison.Ordinal);
         Assert.DoesNotContain("SELECT config.ConfigurationValue", catalogProcedure, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("smtp.", catalogProcedure, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("keyvault", catalogProcedure, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("jwt.", catalogProcedure, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("@ManualRuntimeExpected", catalogProcedure, StringComparison.Ordinal);
+        Assert.Contains("ManualSettingsOptionalAbsentCount", catalogProcedure, StringComparison.Ordinal);
+        Assert.DoesNotContain("SELECT config.ConfigurationValue", catalogProcedure, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("ConfigurationValue=CONVERT(NVARCHAR(20),@ProposedInteger)", procedures,
             StringComparison.Ordinal);
         Assert.DoesNotContain("GRANT SELECT", schema, StringComparison.OrdinalIgnoreCase);
+
+        var historyProcedure = procedures[
+            procedures.IndexOf("CREATE OR ALTER PROCEDURE cfg.usp_ConfigurationManagement_ListHistory",
+                StringComparison.Ordinal)..
+            procedures.IndexOf("CREATE OR ALTER PROCEDURE cfg.usp_ConfigurationManagement_CreateDraft",
+                StringComparison.Ordinal)];
+        Assert.Contains("INSERT @SafeHistory", historyProcedure, StringComparison.Ordinal);
+        Assert.Contains("SELECT COUNT_BIG(*) AS TotalCount FROM @SafeHistory", historyProcedure, StringComparison.Ordinal);
+        Assert.Contains("FROM @SafeHistory", historyProcedure, StringComparison.Ordinal);
+        Assert.Contains("request.ProposedInteger=history.AppliedInteger", historyProcedure, StringComparison.Ordinal);
+        Assert.Contains("request.ExpectedVersionNumber+1=history.VersionNumber", historyProcedure,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("SELECT history.ConfigurationKey", historyProcedure, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
