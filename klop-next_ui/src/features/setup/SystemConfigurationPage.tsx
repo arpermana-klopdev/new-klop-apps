@@ -93,13 +93,34 @@ export function SystemConfigurationPage() {
     enabled: canAccessPage && access.data?.canReadHistory === true && activeView === "history",
     retry: false,
   });
-  const freshSelectedDraft = selectedDraft && canEditRequests && !requests.isFetching && !requests.isError
-    ? requests.data?.items.find((item) => item.requestId === selectedDraft.requestId && item.canEdit) ?? null
+  const canCreateRequests = canRead && access.data?.canCreateRequest === true && activeView === "catalog";
+  const freshSelectedConfig = selectedConfig && canCreateRequests &&
+    !catalog.isFetching && !catalog.isError
+    ? catalog.data?.items.find((item) =>
+        item.configurationKey === selectedConfig.configurationKey && item.isEditable &&
+        item.concurrencyVersion === selectedConfig.concurrencyVersion) ?? null
     : null;
+  const freshSelectedDraft = selectedDraft && canEditRequests && !requests.isFetching && !requests.isError
+    ? requests.data?.items.find((item) =>
+        item.requestId === selectedDraft.requestId && item.canEdit &&
+        item.requestConcurrencyVersion === selectedDraft.requestConcurrencyVersion) ?? null
+    : null;
+  useEffect(() => {
+    if (selectedConfig && !catalog.isFetching &&
+        (!canCreateRequests || catalog.isError ||
+         !catalog.data?.items.some((item) =>
+           item.configurationKey === selectedConfig.configurationKey && item.isEditable &&
+           item.concurrencyVersion === selectedConfig.concurrencyVersion))) {
+      setSelectedConfig(null);
+      setProposedInteger("");
+    }
+  }, [canCreateRequests, catalog.data, catalog.isError, catalog.isFetching, selectedConfig]);
   useEffect(() => {
     if (selectedDraft && !requests.isFetching &&
         (!canEditRequests || requests.isError ||
-         !requests.data?.items.some((item) => item.requestId === selectedDraft.requestId && item.canEdit))) {
+         !requests.data?.items.some((item) =>
+           item.requestId === selectedDraft.requestId && item.canEdit &&
+           item.requestConcurrencyVersion === selectedDraft.requestConcurrencyVersion))) {
       setSelectedDraft(null);
       setProposedInteger("");
     }
@@ -125,7 +146,9 @@ export function SystemConfigurationPage() {
 
   function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedConfig || selectedConfig.configurationKey !== "database.command_timeout_seconds" ||
+    if (!canCreateRequests || !freshSelectedConfig ||
+        freshSelectedConfig.concurrencyVersion !== selectedConfig?.concurrencyVersion ||
+        !selectedConfig || selectedConfig.configurationKey !== "database.command_timeout_seconds" ||
         !selectedConfig.isEditable || !selectedConfig.versionNumber || !selectedConfig.concurrencyVersion)
       return;
     const value = Number(proposedInteger);
@@ -144,13 +167,14 @@ export function SystemConfigurationPage() {
   function editDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canEditRequests || !freshSelectedDraft?.canEdit ||
-        !freshSelectedDraft.requestConcurrencyVersion) return;
+        !selectedDraft?.requestConcurrencyVersion ||
+        freshSelectedDraft.requestConcurrencyVersion !== selectedDraft.requestConcurrencyVersion) return;
     const value = Number(proposedInteger);
     if (!Number.isInteger(value) || value < 1 || value > 120) return;
     const request: SystemConfigurationDraftUpdate = {
       proposedInteger: value,
       reasonCode,
-      requestConcurrencyVersion: freshSelectedDraft.requestConcurrencyVersion,
+      requestConcurrencyVersion: selectedDraft.requestConcurrencyVersion,
     };
     mutation.mutate(() => updateSystemConfigurationDraft(freshSelectedDraft.requestId, request));
   }
@@ -222,8 +246,8 @@ export function SystemConfigurationPage() {
                   onCategory={(value) => { setCategory(value); setPageNumber(1); }}
                   onSearch={(value) => { setSearch(value); setPageNumber(1); }}
                   pageNumber={pageNumber} onPage={setPageNumber}
-                  canCreate={access.data.canCreateRequest}
-                  selectedConfig={selectedConfig} onSelect={setSelectedConfig}
+                  canCreate={canCreateRequests}
+                  selectedConfig={freshSelectedConfig} onSelect={setSelectedConfig}
                   proposedInteger={proposedInteger} onValue={setProposedInteger}
                   reasonCode={reasonCode} onReason={setReasonCode}
                   onCreate={createDraft} busy={mutation.isPending} />
