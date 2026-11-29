@@ -11,9 +11,11 @@ import {
   getSystemConfigurationPermissions,
   getSystemConfigurationRequests,
   cancelSystemConfigurationRequest,
+  createSystemConfigurationDraft,
   decideSystemConfigurationRequest,
+  updateSystemConfigurationDraft,
 } from "../src/api/systemConfiguration";
-import type { SystemConfigurationRequestItem } from "../src/api/contracts";
+import type { SystemConfigurationCatalogItem, SystemConfigurationRequestItem } from "../src/api/contracts";
 import { SystemConfigurationPage } from "../src/features/setup/SystemConfigurationPage";
 
 vi.mock("../src/api/systemConfiguration", () => ({
@@ -72,6 +74,8 @@ describe("System Configuration page", () => {
     vi.mocked(getSystemConfigurationHistory).mockReset();
     vi.mocked(cancelSystemConfigurationRequest).mockReset();
     vi.mocked(decideSystemConfigurationRequest).mockReset();
+    vi.mocked(createSystemConfigurationDraft).mockReset();
+    vi.mocked(updateSystemConfigurationDraft).mockReset();
   });
 
   it("fails closed when the capability endpoint denies or cannot verify access", async () => {
@@ -322,5 +326,109 @@ describe("System Configuration page", () => {
     })).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Edit draft" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Submit" })).not.toBeInTheDocument();
+  });
+
+  it("closes a selected draft when a still-editable refresh changes its rowversion", async () => {
+    vi.mocked(getSystemConfigurationPermissions).mockResolvedValue({
+      canRead: true, canCreateRequest: false, canEditRequest: true, canSubmit: true,
+      canCancel: false, canApprove: false, canApply: false, canReadHistory: false,
+    });
+    vi.mocked(getSystemConfigurationCatalog).mockResolvedValue({
+      items: [], pageNumber: 1, pageSize: 25, totalCount: 0, unclassifiedCount: 0,
+      manualSettingsMetadataPresentCount: 0, manualSettingsMissingCount: 0,
+      manualSettingsInactiveCount: 0, manualSettingsInvalidCount: 0,
+      manualSettingsOptionalAbsentCount: 0,
+    });
+    vi.mocked(getSystemConfigurationRequests).mockResolvedValue({
+      items: [requestItem({ status: "DRAFT", canEdit: true })],
+      pageNumber: 1, pageSize: 25, totalCount: 1,
+    });
+
+    const { queryClient } = renderWithProviders(<SystemConfigurationPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Change Requests" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit draft" }));
+    fireEvent.change(screen.getByLabelText("Proposed integer"), { target: { value: "77" } });
+    expect(screen.getByRole("form", { name: "Edit draft for database.command_timeout_seconds" }))
+      .toBeInTheDocument();
+
+    act(() => {
+      queryClient.setQueryData(["platform-system-configuration", "requests", 1], {
+        items: [requestItem({
+          status: "DRAFT",
+          requestConcurrencyVersion: "CQoLDA0ODxA=",
+          canEdit: true,
+        })],
+        pageNumber: 1, pageSize: 25, totalCount: 1,
+      });
+    });
+
+    await waitFor(() => expect(screen.queryByRole("form", {
+      name: "Edit draft for database.command_timeout_seconds",
+    })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Edit draft" })).toBeInTheDocument();
+    expect(updateSystemConfigurationDraft).not.toHaveBeenCalled();
+  });
+
+  it("closes a selected catalog form when a refresh changes the target rowversion", async () => {
+    vi.mocked(getSystemConfigurationPermissions).mockResolvedValue({
+      canRead: true, canCreateRequest: true, canEditRequest: false, canSubmit: false,
+      canCancel: false, canApprove: false, canApply: false, canReadHistory: false,
+    });
+    const catalogItem = (concurrencyVersion: string): SystemConfigurationCatalogItem => ({
+      configurationKey: "database.command_timeout_seconds",
+      category: "Database",
+      valueType: "INTEGER",
+      storageType: "PLAIN",
+      readiness: "PRESENT",
+      managementStatus: "HOLD",
+      isEditable: true,
+      requiresApproval: true,
+      requiresRestart: true,
+      versionNumber: 1,
+      concurrencyVersion,
+      createdAtUtc: "2026-01-01T00:00:00Z",
+      updatedAtUtc: null,
+      minimum: 1,
+      maximum: 120,
+    });
+    vi.mocked(getSystemConfigurationCatalog).mockResolvedValue({
+      items: [catalogItem("AQIDBAUGBwg=")],
+      pageNumber: 1,
+      pageSize: 25,
+      totalCount: 1,
+      unclassifiedCount: 0,
+      manualSettingsMetadataPresentCount: 0,
+      manualSettingsMissingCount: 0,
+      manualSettingsInactiveCount: 0,
+      manualSettingsInvalidCount: 0,
+      manualSettingsOptionalAbsentCount: 0,
+    });
+
+    const { queryClient } = renderWithProviders(<SystemConfigurationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Request change" }));
+    expect(screen.getByRole("form", {
+      name: "Create request for database.command_timeout_seconds",
+    })).toBeInTheDocument();
+
+    act(() => {
+      queryClient.setQueryData(["platform-system-configuration", "catalog", "", 1], {
+        items: [catalogItem("CQoLDA0ODxA=")],
+        pageNumber: 1,
+        pageSize: 25,
+        totalCount: 1,
+        unclassifiedCount: 0,
+        manualSettingsMetadataPresentCount: 0,
+        manualSettingsMissingCount: 0,
+        manualSettingsInactiveCount: 0,
+        manualSettingsInvalidCount: 0,
+        manualSettingsOptionalAbsentCount: 0,
+      });
+    });
+
+    await waitFor(() => expect(screen.queryByRole("form", {
+      name: "Create request for database.command_timeout_seconds",
+    })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Request change" })).toBeInTheDocument();
+    expect(createSystemConfigurationDraft).not.toHaveBeenCalled();
   });
 });
