@@ -311,6 +311,7 @@ BEGIN
            request.CreatedAtUtc,request.UpdatedAtUtc,request.RowVersion,
            CONVERT(BIT,CASE WHEN request.StatusCode='DRAFT' AND request.RequesterUserId=@ActorUserId
                  AND currentPolicy.IsManageable=1 AND currentPolicy.ManagementStatus='ACTIVE'
+                 AND currentPolicy.RowVersion=request.ExpectedPolicyRowVersion
                  AND target.ConfigurationId IS NOT NULL AND target.IsActive=1 AND target.IsEditable=1
                  AND target.IsSensitive=0
                  AND target.Category COLLATE Latin1_General_100_BIN2='Database' AND DATALENGTH(target.Category)=8
@@ -319,9 +320,19 @@ BEGIN
                  AND target.RequiresApproval=1 AND target.RequiresRestart=1
                  AND target.AllowedValuesJson IS NULL AND target.ValidationPattern IS NULL
                  AND target.VersionNumber=request.ExpectedVersionNumber
-                 AND target.RowVersion=request.ExpectedTargetRowVersion THEN 1 ELSE 0 END),
+                 AND target.RowVersion=request.ExpectedTargetRowVersion
+                 AND NULLIF(LTRIM(RTRIM(target.ConfigurationValue)),N'') IS NOT NULL
+                 AND LTRIM(RTRIM(target.ConfigurationValue)) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                 AND TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))) BETWEEN 1 AND 120
+                 AND (target.MinNumericValue IS NULL OR target.MinNumericValue<=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MaxNumericValue IS NULL OR target.MaxNumericValue>=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MinNumericValue IS NULL OR target.MaxNumericValue IS NULL
+                      OR target.MinNumericValue<=target.MaxNumericValue)
+                 AND request.ProposedInteger BETWEEN ISNULL(target.MinNumericValue,1)
+                     AND ISNULL(target.MaxNumericValue,120) THEN 1 ELSE 0 END),
            CONVERT(BIT,CASE WHEN request.StatusCode='DRAFT' AND request.RequesterUserId=@ActorUserId
                  AND currentPolicy.IsManageable=1 AND currentPolicy.ManagementStatus='ACTIVE'
+                 AND currentPolicy.RowVersion=request.ExpectedPolicyRowVersion
                  AND target.ConfigurationId IS NOT NULL AND target.IsActive=1 AND target.IsEditable=1
                  AND target.IsSensitive=0
                  AND target.Category COLLATE Latin1_General_100_BIN2='Database' AND DATALENGTH(target.Category)=8
@@ -330,7 +341,16 @@ BEGIN
                  AND target.RequiresApproval=1 AND target.RequiresRestart=1
                  AND target.AllowedValuesJson IS NULL AND target.ValidationPattern IS NULL
                  AND target.VersionNumber=request.ExpectedVersionNumber
-                 AND target.RowVersion=request.ExpectedTargetRowVersion THEN 1 ELSE 0 END),
+                 AND target.RowVersion=request.ExpectedTargetRowVersion
+                 AND NULLIF(LTRIM(RTRIM(target.ConfigurationValue)),N'') IS NOT NULL
+                 AND LTRIM(RTRIM(target.ConfigurationValue)) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                 AND TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))) BETWEEN 1 AND 120
+                 AND (target.MinNumericValue IS NULL OR target.MinNumericValue<=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MaxNumericValue IS NULL OR target.MaxNumericValue>=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MinNumericValue IS NULL OR target.MaxNumericValue IS NULL
+                      OR target.MinNumericValue<=target.MaxNumericValue)
+                 AND request.ProposedInteger BETWEEN ISNULL(target.MinNumericValue,1)
+                     AND ISNULL(target.MaxNumericValue,120) THEN 1 ELSE 0 END),
            CONVERT(BIT,CASE WHEN request.StatusCode IN('DRAFT','SUBMITTED','APPROVED')
                  AND request.RequesterUserId=@ActorUserId
                  AND (request.StatusCode<>'APPROVED'
@@ -345,6 +365,7 @@ BEGIN
            CONVERT(BIT,CASE WHEN request.StatusCode='SUBMITTED'
                  AND request.RequesterUserId<>@ActorUserId
                  AND currentPolicy.IsManageable=1 AND currentPolicy.ManagementStatus='ACTIVE'
+                 AND currentPolicy.RowVersion=request.ExpectedPolicyRowVersion
                  AND target.ConfigurationId IS NOT NULL AND target.IsActive=1 AND target.IsEditable=1
                  AND target.IsSensitive=0
                  AND target.Category COLLATE Latin1_General_100_BIN2='Database' AND DATALENGTH(target.Category)=8
@@ -353,9 +374,23 @@ BEGIN
                  AND target.RequiresApproval=1 AND target.RequiresRestart=1
                  AND target.AllowedValuesJson IS NULL AND target.ValidationPattern IS NULL
                  AND target.VersionNumber=request.ExpectedVersionNumber
-                 AND target.RowVersion=request.ExpectedTargetRowVersion THEN 1 ELSE 0 END),
+                 AND target.RowVersion=request.ExpectedTargetRowVersion
+                 AND NULLIF(LTRIM(RTRIM(target.ConfigurationValue)),N'') IS NOT NULL
+                 AND LTRIM(RTRIM(target.ConfigurationValue)) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                 AND TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))) BETWEEN 1 AND 120
+                 AND (target.MinNumericValue IS NULL OR target.MinNumericValue<=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MaxNumericValue IS NULL OR target.MaxNumericValue>=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MinNumericValue IS NULL OR target.MaxNumericValue IS NULL
+                      OR target.MinNumericValue<=target.MaxNumericValue)
+                 AND request.ProposedInteger BETWEEN ISNULL(target.MinNumericValue,1)
+                     AND ISNULL(target.MaxNumericValue,120) THEN 1 ELSE 0 END),
            CONVERT(BIT,CASE WHEN request.StatusCode='SUBMITTED'
-                 AND request.RequesterUserId<>@ActorUserId THEN 1 ELSE 0 END),
+                 AND request.RequesterUserId<>@ActorUserId
+                 AND NOT EXISTS(SELECT 1 FROM cfg.ConfigurationChangeDecisions decision
+                                WHERE decision.RequestId=request.RequestId)
+                 AND NOT EXISTS(SELECT 1 FROM cfg.ConfigurationAppliedHistory applied
+                                WHERE applied.RequestId=request.RequestId)
+                 THEN 1 ELSE 0 END),
            CONVERT(BIT,CASE WHEN request.StatusCode='APPROVED'
                  AND request.RequesterUserId<>@ActorUserId
                  AND request.ApproverUserId IS NOT NULL AND request.ApproverUserId<>@ActorUserId
@@ -367,6 +402,7 @@ BEGIN
                       AND decision.ActorUserId=request.ApproverUserId
                  )
                  AND currentPolicy.IsManageable=1 AND currentPolicy.ManagementStatus='ACTIVE'
+                 AND currentPolicy.RowVersion=request.ExpectedPolicyRowVersion
                  AND target.ConfigurationId IS NOT NULL AND target.IsActive=1 AND target.IsEditable=1
                  AND target.IsSensitive=0
                  AND target.Category COLLATE Latin1_General_100_BIN2='Database' AND DATALENGTH(target.Category)=8
@@ -376,8 +412,17 @@ BEGIN
                  AND target.AllowedValuesJson IS NULL AND target.ValidationPattern IS NULL
                  AND target.VersionNumber=request.ExpectedVersionNumber
                  AND target.RowVersion=request.ExpectedTargetRowVersion
+                 AND NULLIF(LTRIM(RTRIM(target.ConfigurationValue)),N'') IS NOT NULL
+                 AND LTRIM(RTRIM(target.ConfigurationValue)) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'
+                 AND TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))) BETWEEN 1 AND 120
+                 AND (target.MinNumericValue IS NULL OR target.MinNumericValue<=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MaxNumericValue IS NULL OR target.MaxNumericValue>=TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))))
+                 AND (target.MinNumericValue IS NULL OR target.MaxNumericValue IS NULL
+                      OR target.MinNumericValue<=target.MaxNumericValue)
                  AND request.ProposedInteger BETWEEN ISNULL(target.MinNumericValue,1)
-                     AND ISNULL(target.MaxNumericValue,120) THEN 1 ELSE 0 END)
+                     AND ISNULL(target.MaxNumericValue,120)
+                 AND NOT EXISTS(SELECT 1 FROM cfg.ConfigurationAppliedHistory applied
+                                WHERE applied.RequestId=request.RequestId) THEN 1 ELSE 0 END)
     FROM cfg.ConfigurationChangeRequests request
     JOIN cfg.ConfigurationManagementPolicies currentPolicy
       ON currentPolicy.ConfigurationKey COLLATE Latin1_General_100_BIN2='database.command_timeout_seconds'

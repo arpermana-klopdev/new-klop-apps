@@ -122,6 +122,32 @@ public sealed class SystemConfigurationSqlContractTests
     }
 
     [Fact]
+    public void RequestEligibilityMatchesCurrentPolicyTargetAndDecisionState()
+    {
+        var procedures = ReadMigration("v1.12/002_configuration_procedures_APPROVAL_TEMPLATE.sql");
+        var requestsProcedure = procedures[
+            procedures.IndexOf("CREATE OR ALTER PROCEDURE cfg.usp_ConfigurationManagement_ListRequests",
+                StringComparison.Ordinal)..
+            procedures.IndexOf("CREATE OR ALTER PROCEDURE cfg.usp_ConfigurationManagement_ListHistory",
+                StringComparison.Ordinal)];
+
+        Assert.True(CountOccurrences(requestsProcedure,
+            "currentPolicy.RowVersion=request.ExpectedPolicyRowVersion") >= 4);
+        Assert.True(CountOccurrences(requestsProcedure,
+            "TRY_CONVERT(INT,LTRIM(RTRIM(target.ConfigurationValue))) BETWEEN 1 AND 120") >= 4);
+        Assert.Contains("target.AllowedValuesJson IS NULL AND target.ValidationPattern IS NULL",
+            requestsProcedure, StringComparison.Ordinal);
+        Assert.Contains("target.VersionNumber=request.ExpectedVersionNumber", requestsProcedure,
+            StringComparison.Ordinal);
+        Assert.Contains("target.RowVersion=request.ExpectedTargetRowVersion", requestsProcedure,
+            StringComparison.Ordinal);
+        Assert.Contains("AND NOT EXISTS(SELECT 1 FROM cfg.ConfigurationChangeDecisions decision",
+            requestsProcedure, StringComparison.Ordinal);
+        Assert.Contains("AND NOT EXISTS(SELECT 1 FROM cfg.ConfigurationAppliedHistory applied",
+            requestsProcedure, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PermissionSeedIsHoldOnlyAndRuntimeGrantProposalIsExecuteOnly()
     {
         var seed = ReadMigration("v1.12/003_configuration_permissions_APPROVAL_TEMPLATE.sql");

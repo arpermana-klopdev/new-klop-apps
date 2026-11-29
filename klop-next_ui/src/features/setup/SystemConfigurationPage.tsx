@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   applySystemConfigurationRequest,
   cancelSystemConfigurationRequest,
@@ -54,6 +54,7 @@ export function SystemConfigurationPage() {
   const canRead = access.isSuccess && !access.isFetching && access.data.canRead;
   const canAccessPage = access.isSuccess && !access.isFetching &&
     (access.data.canRead || access.data.canReadHistory);
+  const canEditRequests = canRead && access.data.canEditRequest;
   const authorizedViews = views.filter(({ id }) =>
     (id !== "catalog" && id !== "requests") || access.data?.canRead === true,
   ).filter(({ id }) =>
@@ -92,6 +93,17 @@ export function SystemConfigurationPage() {
     enabled: canAccessPage && access.data?.canReadHistory === true && activeView === "history",
     retry: false,
   });
+  const freshSelectedDraft = selectedDraft && canEditRequests && !requests.isFetching && !requests.isError
+    ? requests.data?.items.find((item) => item.requestId === selectedDraft.requestId && item.canEdit) ?? null
+    : null;
+  useEffect(() => {
+    if (selectedDraft && !requests.isFetching &&
+        (!canEditRequests || requests.isError ||
+         !requests.data?.items.some((item) => item.requestId === selectedDraft.requestId && item.canEdit))) {
+      setSelectedDraft(null);
+      setProposedInteger("");
+    }
+  }, [canEditRequests, requests.data, requests.isError, requests.isFetching, selectedDraft]);
   const mutation = useMutation({
     mutationFn: (operation: () => Promise<unknown>) => operation(),
     onSuccess: async () => {
@@ -131,15 +143,16 @@ export function SystemConfigurationPage() {
 
   function editDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedDraft?.requestConcurrencyVersion) return;
+    if (!canEditRequests || !freshSelectedDraft?.canEdit ||
+        !freshSelectedDraft.requestConcurrencyVersion) return;
     const value = Number(proposedInteger);
     if (!Number.isInteger(value) || value < 1 || value > 120) return;
     const request: SystemConfigurationDraftUpdate = {
       proposedInteger: value,
       reasonCode,
-      requestConcurrencyVersion: selectedDraft.requestConcurrencyVersion,
+      requestConcurrencyVersion: freshSelectedDraft.requestConcurrencyVersion,
     };
-    mutation.mutate(() => updateSystemConfigurationDraft(selectedDraft.requestId, request));
+    mutation.mutate(() => updateSystemConfigurationDraft(freshSelectedDraft.requestId, request));
   }
 
   function transitionRequest(item: SystemConfigurationRequestItem, action: "submit" | "cancel" | "apply") {
@@ -217,7 +230,7 @@ export function SystemConfigurationPage() {
               )}
               {activeView === "requests" && canRead && (
                 <RequestsView query={requests} pageNumber={pageNumber} onPage={setPageNumber}
-                  access={access.data} selectedDraft={selectedDraft} onSelectDraft={setSelectedDraft}
+                  access={access.data} selectedDraft={freshSelectedDraft} onSelectDraft={setSelectedDraft}
                   proposedInteger={proposedInteger} onValue={setProposedInteger}
                   reasonCode={reasonCode} onReason={setReasonCode} onEdit={editDraft}
                   onTransition={transitionRequest} busy={mutation.isPending} />
@@ -420,12 +433,13 @@ function RequestsView({
                   )}
                   {!approvals && item.status === "DRAFT" && item.canSubmit && access.canSubmit &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "submit")}>Submit</Button>}
-                  {!approvals && ["DRAFT", "SUBMITTED"].includes(item.status) && item.canCancel && access.canCancel &&
+                  {!approvals && ["DRAFT", "SUBMITTED", "APPROVED"].includes(item.status) &&
+                    item.canCancel && access.canCancel &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "cancel")}>Cancel</Button>}
-                  {approvals && item.status === "SUBMITTED" && item.canApprove && access.canApprove && <>
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDecision?.(item, "APPROVE")}>Approve</Button>
-                    <Button size="sm" variant="secondary" disabled={busy || !item.canReject} onClick={() => onDecision?.(item, "REJECT")}>Reject</Button>
-                  </>}
+                  {approvals && item.status === "SUBMITTED" && item.canApprove && access.canApprove &&
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDecision?.(item, "APPROVE")}>Approve</Button>}
+                  {approvals && item.status === "SUBMITTED" && item.canReject && access.canApprove &&
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDecision?.(item, "REJECT")}>Reject</Button>}
                   {!approvals && item.status === "APPROVED" && item.canApply && access.canApply &&
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => onTransition?.(item, "apply")}>Apply</Button>}
                   {item.status === "APPLIED" && <span className="text-xs text-slate-500">Restart not automatic</span>}
