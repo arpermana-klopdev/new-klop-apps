@@ -12,3 +12,9 @@ and is permission protected and paginated. Configuration mutation and
 database-driven runtime overrides are not enabled. Supported environments are
 Development and Production. Development defaults to SQLite; Production SQL
 Server remains HOLD and is not auto-provisioned or migrated.
+
+`KlopCore:Logging:DatabaseEnabled` is a host setting, false in shared defaults
+and explicitly true in `appsettings.Development.json`. It is only honored in
+Development; Production never activates the SQLite operational log buffer.
+Seeded logging enablement/minimum-level values remain descriptive metadata and
+do not override host configuration.

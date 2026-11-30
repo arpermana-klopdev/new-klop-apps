@@ -38,6 +38,7 @@ public static class CoreInfrastructureRegistration
         services.AddScoped<IIdentityRepository, IdentityRepository>();
         services.AddScoped<IConfigurationRepository, ConfigurationRepository>();
         services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddScoped<IApplicationLogRepository, ApplicationLogRepository>();
         services.AddScoped<ISecurityEventWriter, SecurityEventWriter>();
         services.AddScoped<IReadinessCheck, DatabaseReadinessCheck>();
         services.AddSingleton<IDatabaseInitializer, SqliteDatabaseInitializer>();

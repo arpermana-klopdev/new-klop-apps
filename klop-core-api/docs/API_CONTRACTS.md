@@ -17,3 +17,9 @@ Missing/invalid credentials return 401; missing permission returns 403. No
 anonymous routes, permissive CORS, mutation endpoints, or business processing
 routes exist. Swagger UI/OpenAPI is only available in Development, with a
 valid API key.
+
+Platform-to-CORE integration is not implemented. Any future caller contract
+must carry actor and tenant context derived from an authenticated Platform
+session, use distinct service keys by role, and keep key material in an approved
+secret store over HTTPS and a private network. CORE must not trust a
+client-supplied tenant value as proof of identity.

@@ -102,7 +102,7 @@ public sealed class ApiKeyAuthenticationHandler(
                     outcome,
                     serviceAccountId,
                     keyIdentifier,
-                    Context.Request.Headers["X-Correlation-ID"].FirstOrDefault(),
+                    Context.Items["X-Correlation-ID"]?.ToString(),
                     Context.TraceIdentifier),
                 Context.RequestAborted);
         }
@@ -115,8 +115,11 @@ public sealed class ApiKeyAuthenticationHandler(
     private static string? ExtractKeyIdentifier(string presentedKey)
     {
         var parts = presentedKey.Split('_', 3);
-        return parts.Length == 3 && parts[0] == "kcp" && parts[1].Length == 32
-            ? parts[1]
+        return parts.Length == 3
+            && parts[0] == "kcp"
+            && parts[1].Length == 32
+            && parts[1].All(Uri.IsHexDigit)
+            ? parts[1].ToLowerInvariant()
             : null;
     }
 }

@@ -3,17 +3,17 @@
   "Version": 1,
   "Snapshot": "KlopCoreDB.db",
   "Files": {
-    "database/sqlite/queries/aud_AuditEvent_Insert.sql": "e42b6ea55c0b2406181e16ced9f36f241342e3de61416b8eaa47a287fea1b54c",
-    "database/sqlite/queries/cfg_Configuration_GetByKey.sql": "4449f6a3c77db93248e7ff17de89e7681d0ede44805ebfd2ef0d05277bb8fb6c",
-    "database/sqlite/queries/iam_ApiKey_GetByIdentifier.sql": "4c5be7a4d505c96f117f164b18579cebf9e0276a8f05ed4ace69760e8d189b11",
-    "database/sqlite/queries/iam_ApiKey_Provision.sql": "a8d951ccadd602da7a1803c3649264026c70e4bbfc4be45163367bad4236f24f",
-    "database/sqlite/queries/iam_Permission_GetEffective.sql": "9bab88f4857edc993a93f6fdd2744040ca59218c8d5e6aad92dfd0ffec68fe7f",
-    "database/sqlite/queries/iam_ServiceAccount_GetActiveByCode.sql": "d8c955d261d66b4aaac09f56e708cd1bb221e3d6cdeb8c7a1253aee5375a7808",
-    "database/sqlite/queries/log_ApplicationLog_Insert.sql": "c6ad8c16f1b6b91ac6da83cc5de15743532e5dc0b02fb74f4521927228187416",
-    "database/sqlite/queries/log_SecurityEvent_Insert.sql": "19ae9e7ecf31b214bda3261df231d1fa0b143080739356c6eb23447b81a3e554",
-    "database/sqlite/schema/001_foundation.sql": "60871a85de8359cdf771fdb96b66f8f67a9bba8991ef877b17a4e255e935a58b",
-    "database/sqlite/seeds/001_foundation.sql": "4a3981a82cb5efaeae62e716c8c4ccddd55a99ca7bd9ac7497e6bcba14d610ee",
-    "database/sqlite/source-mapping.json": "eef80c096188041c241ab377f11bc6a51b5b8ecbb9584e1ee599f1bb7158b6a7",
+    "database/sqlite/queries/aud_AuditEvent_Insert.sql": "41477ffb77dff95f7a82fc16214bea61a40cf9ec20a9a282071d6221d66af92c",
+    "database/sqlite/queries/cfg_Configuration_GetByKey.sql": "8d5ef78747f08fc4d7a0f7555cb73825c9c2b1e66a762447ab0cfe6e1442caf9",
+    "database/sqlite/queries/iam_ApiKey_GetByIdentifier.sql": "4b2a70d0850682a8fd4c5404704d6a9f04acabcc8ba514a9e58226d7772711da",
+    "database/sqlite/queries/iam_ApiKey_Provision.sql": "bc6a3a8d8d02231cfa23e75c98eeb2c2ea41184a45609e597c353288c35aaf2a",
+    "database/sqlite/queries/iam_Permission_GetEffective.sql": "72f86a1f149a309a078076ca22658b6b6372aa1ab913d6f6d9c89428836d3fae",
+    "database/sqlite/queries/iam_ServiceAccount_GetActiveByCode.sql": "d4318fef20b7adce40dc12cd865f2b9f12b5e03413f4e0edc8002cb8ae8c955c",
+    "database/sqlite/queries/log_ApplicationLog_Insert.sql": "c9623dc5a600f1ed51a80595a2f74c87d5771859a98404fa3d654ed7975ad2e8",
+    "database/sqlite/queries/log_SecurityEvent_Insert.sql": "a326b8645088b8f8bd9ce95db5c7207636a356dc937aef9525f80929fc7d6a26",
+    "database/sqlite/schema/001_foundation.sql": "f191337dc05fdd89b792e0b9334b9746498440dbd71c5de158cfaebdecfaeede",
+    "database/sqlite/seeds/001_foundation.sql": "238958894c50ce8021cc5bd1e18ff355f2b845ee0cba21e5a2353b704d9db06c",
+    "database/sqlite/source-mapping.json": "b1464d79820a2c386754014b88cfdf0fcd7f84fce1cf6cbd80f29afe00640ab0",
     "database/studio/KlopCoreDB.db": "e5c494f90d02e284ea85419a9322fab214d48db386bfbbc6919c20e49d35b96f"
   }
 }

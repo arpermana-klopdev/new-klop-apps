@@ -3,11 +3,11 @@ name: KLOP CORE CI
 on:
   push:
     paths:
-      - "klop-core/**"
+      - "klop-core-api/**"
       - ".github/workflows/klop-core-ci.yml"
   pull_request:
     paths:
-      - "klop-core/**"
+      - "klop-core-api/**"
       - ".github/workflows/klop-core-ci.yml"
   workflow_dispatch:
 
@@ -25,18 +25,76 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Restore
-        run: dotnet restore klop-core/KLOP.Core.sln
+        run: dotnet restore klop-core-api/KLOP.Core.sln
       - name: Release build
-        run: dotnet build klop-core/KLOP.Core.sln --configuration Release --no-restore
+        run: dotnet build klop-core-api/KLOP.Core.sln --configuration Release --no-restore
       - name: Unit and SQLite integration tests
-        run: dotnet test klop-core/KLOP.Core.sln --configuration Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test klop-core-api/KLOP.Core.sln --configuration Release --no-build --logger "console;verbosity=normal"
       - name: Validate architecture
-        run: pwsh -NoLogo -NoProfile -File klop-core/scripts/validate-architecture.ps1
-      - name: Build and validate SQLite snapshot
+        run: pwsh -NoLogo -NoProfile -File klop-core-api/scripts/validate-architecture.ps1
+      - name: Rebuild and validate SQLite snapshot
         run: |
-          dotnet run --project klop-core/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- build "$GITHUB_WORKSPACE/klop-core"
-          dotnet run --project klop-core/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- validate "$GITHUB_WORKSPACE/klop-core"
-          git diff --exit-code -- klop-core/database/studio/KlopCoreDB.db klop-core/database/studio/VERSION_MANIFEST.json klop-core/VERSION_MANIFEST.json
+          snapshot_dir="$(mktemp -d)"
+          trap 'rm -rf "$snapshot_dir"' EXIT
+          mkdir -p "$snapshot_dir/database"
+          cp -R klop-core-api/database/sqlite "$snapshot_dir/database/"
+          dotnet run --project klop-core-api/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- build "$snapshot_dir"
+          dotnet run --project klop-core-api/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- validate "$snapshot_dir"
+          python - "$snapshot_dir/database/studio/KlopCoreDB.db" klop-core-api/database/studio/KlopCoreDB.db "$snapshot_dir/database/studio/VERSION_MANIFEST.json" klop-core-api/database/studio/VERSION_MANIFEST.json <<'PY'
+          import json
+          import sqlite3
+          import sys
+
+          rebuilt_db, historical_db, rebuilt_manifest, historical_manifest = sys.argv[1:]
+
+          def snapshot(path):
+              connection = sqlite3.connect(path)
+              schema = connection.execute(
+                  "SELECT type, name, tbl_name, sql FROM sqlite_master "
+                  "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+              ).fetchall()
+              schema = [
+                  (kind, name, table, sql.replace("\r\n", "\n") if sql else sql)
+                  for kind, name, table, sql in schema
+              ]
+              tables = [
+                  row[0] for row in connection.execute(
+                      "SELECT name FROM sqlite_master "
+                      "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                  )
+              ]
+              data = {
+                  table: sorted(
+                      (tuple(row) for row in connection.execute(f'SELECT * FROM "{table}"')),
+                      key=repr,
+                  )
+                  for table in tables
+              }
+              result = (
+                  schema,
+                  data,
+                  connection.execute("PRAGMA user_version").fetchone()[0],
+                  connection.execute("PRAGMA integrity_check").fetchone()[0],
+                  connection.execute("PRAGMA foreign_key_check").fetchall(),
+              )
+              connection.close()
+              return result
+
+          rebuilt = snapshot(rebuilt_db)
+          historical = snapshot(historical_db)
+          if rebuilt != historical:
+              raise SystemExit("Rebuilt SQLite schema/data differs from the checked-in foundation snapshot.")
+
+          rebuilt_files = json.load(open(rebuilt_manifest, encoding="utf-8"))["Files"]
+          historical_files = json.load(open(historical_manifest, encoding="utf-8"))["Files"]
+          snapshot_file = "database/studio/KlopCoreDB.db"
+          if {key: value for key, value in rebuilt_files.items() if key != snapshot_file} != {
+              key: value for key, value in historical_files.items() if key != snapshot_file
+          }:
+              raise SystemExit("Rebuilt SQLite source manifest differs from the checked-in manifest.")
+          print("Rebuilt snapshot matches historical schema/data; only SQLite SQL line endings are normalized.")
+          PY
+          git diff --exit-code -- klop-core-api/database/sqlite klop-core-api/database/studio/KlopCoreDB.db klop-core-api/database/studio/VERSION_MANIFEST.json klop-core-api/VERSION_MANIFEST.json
 
   secret-scan:
     runs-on: ubuntu-latest
@@ -46,8 +104,112 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-go@v5
         with:
-          go-version: 1.24.x
+          go-version: 1.26.x
       - name: Install Gitleaks
-        run: go install github.com/gitleaks/gitleaks/v8@v8.24.0
+        run: go install -ldflags="-X github.com/zricethezav/gitleaks/v8/version.Version=v8.30.1" github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Verify Gitleaks version
+        run: test "$("$HOME/go/bin/gitleaks" version)" = "v8.30.1"
+      - name: Verify manifest digests and scanner allowlist
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          root = Path("klop-core-api").resolve()
+          manifest_path = root / "database/studio/VERSION_MANIFEST.json"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          for relative_path, expected in manifest["Files"].items():
+              if re.fullmatch(r"[a-f0-9]{64}", expected) is None:
+                  raise SystemExit(f"Invalid digest format for {relative_path}")
+              artifact = (root / relative_path).resolve()
+              artifact.relative_to(root)
+              if not artifact.is_file():
+                  raise SystemExit(f"Manifest artifact is missing: {relative_path}")
+              tracked_path = artifact.relative_to(Path.cwd().resolve()).as_posix()
+              subprocess.run(
+                  ["git", "ls-files", "--error-unmatch", tracked_path],
+                  check=True,
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if hashlib.sha256(artifact.read_bytes()).hexdigest() != expected:
+                  raise SystemExit(f"Manifest digest mismatch: {relative_path}")
+          print(f"Verified {len(manifest['Files'])} tracked manifest artifact digests.")
+          PY
+
+          fixture_root="$(mktemp -d)"
+          trap 'rm -rf "$fixture_root"' EXIT
+          python - "$fixture_root" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          synthetic_secret = hashlib.sha256(
+              b"synthetic gitleaks regression fixture"
+          ).hexdigest() + "-synthetic"
+          manifest_fixture = root / "manifest-secret/klop-core-api/database/studio/VERSION_MANIFEST.json"
+          manifest_fixture.parent.mkdir(parents=True)
+          manifest_fixture.write_text(
+              json.dumps({
+                  "Files": {
+                      "database/sqlite/queries/iam_ApiKey_GetByIdentifier.sql": synthetic_secret
+                  }
+              }),
+              encoding="utf-8",
+          )
+          other_fixture = root / "outside-secret/klop-core-api/tests/secret-fixture.txt"
+          other_fixture.parent.mkdir(parents=True)
+          other_fixture.write_text(
+              f'api_key = "{synthetic_secret}"\n',
+              encoding="utf-8",
+          )
+          PY
+
+          assert_detected_secret() {
+            local source="$1"
+            local expected_path="$2"
+            local report="$3"
+            local status=0
+            "$HOME/go/bin/gitleaks" detect \
+              --source="$source" \
+              --no-git \
+              --config=klop-core-api/.gitleaks.toml \
+              --redact=100 \
+              --report-format json \
+              --report-path "$report" \
+              >/dev/null 2>&1 || status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "Expected Gitleaks to reject synthetic secret fixture; exit=$status" >&2
+              exit 1
+            fi
+            python - "$report" "$expected_path" <<'PY'
+          import json
+          import sys
+
+          findings = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          expected_path = sys.argv[2]
+          if not any(
+              finding.get("RuleID") == "generic-api-key"
+              and finding.get("File", "").endswith(expected_path)
+              for finding in findings
+          ):
+              raise SystemExit("Expected generic-api-key finding was not reported.")
+          PY
+          }
+
+          assert_detected_secret \
+            "$fixture_root/manifest-secret/klop-core-api" \
+            "database/studio/VERSION_MANIFEST.json" \
+            "$fixture_root/manifest-secret-report.json"
+          assert_detected_secret \
+            "$fixture_root/outside-secret/klop-core-api" \
+            "tests/secret-fixture.txt" \
+            "$fixture_root/outside-secret-report.json"
       - name: Scan CORE project for secrets
-        run: "$HOME/go/bin/gitleaks" detect --source=klop-core --no-git --verbose
+        run: $HOME/go/bin/gitleaks detect --source=klop-core-api --no-git --config=klop-core-api/.gitleaks.toml --redact=100

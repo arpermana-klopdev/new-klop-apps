@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow only SHA-256 digests for tracked CORE artifacts in the version manifest."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(?:^|/)klop-core-api/database/studio/VERSION_MANIFEST\.json$''']
+regexTarget = "line"
+regexes = [
+    '''^\s*"database/(?:sqlite/queries/(?:aud_AuditEvent_Insert|cfg_Configuration_GetByKey|iam_ApiKey_GetByIdentifier|iam_ApiKey_Provision|iam_Permission_GetEffective|iam_ServiceAccount_GetActiveByCode|log_ApplicationLog_Insert|log_SecurityEvent_Insert)\.sql|sqlite/schema/001_foundation\.sql|sqlite/seeds/001_foundation\.sql|sqlite/source-mapping\.json|studio/KlopCoreDB\.db)":\s*"[a-f0-9]{64}"[,]?$''',
+]

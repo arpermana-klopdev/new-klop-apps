@@ -158,6 +158,69 @@ public sealed class SqliteFoundationTests
     }
 
     [Fact]
+    public async Task ApplicationLogRepositoryWritesOnlyTheAllowlistedOperationalRecord()
+    {
+        var databasePath = CreateTemporaryPath();
+        try
+        {
+            var (connectionFactory, initializer) = CreateInfrastructure(databasePath);
+            await initializer.InitializeAsync(default);
+            var options = new DatabaseProviderOptions(
+                DatabaseProvider.Sqlite,
+                $"Data Source={databasePath};Foreign Keys=True;Pooling=False");
+            var logEntry = new ApplicationLogEntry(
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow,
+                "Information",
+                "KLOP.Core.Api",
+                "Development",
+                "KLOP.Core.Api.Middleware.OperationalRequestLoggingMiddleware",
+                "http.request.completed",
+                "HTTP request completed",
+                """{"httpMethod":"GET","routeTemplate":"/api/v1/system/health","httpStatusCode":200,"durationMilliseconds":1}""",
+                null,
+                null,
+                null,
+                Guid.Parse("68c4fe11-49aa-4ba2-9000-000000000001"),
+                null,
+                "GET",
+                "/api/v1/system/health",
+                200,
+                1,
+                null);
+            var repository = new ApplicationLogRepository(
+                connectionFactory,
+                options,
+                new SqliteNamedQueryCatalog());
+
+            await repository.InsertAsync(logEntry, default);
+
+            await using var connection = connectionFactory.CreateConnection();
+            await connection.OpenAsync();
+            var saved = await connection.QuerySingleAsync(
+                """
+                SELECT LogLevelCode, ApplicationName, EnvironmentCode, EventCode, MessageTemplate,
+                       RouteTemplate, HttpStatusCode, SanitizedException
+                FROM log_ApplicationLogs
+                WHERE LogId = @LogId
+                """,
+                new { LogId = logEntry.LogId.ToString("D") });
+            Assert.Equal("Information", (string)saved.LogLevelCode);
+            Assert.Equal("KLOP.Core.Api", (string)saved.ApplicationName);
+            Assert.Equal("Development", (string)saved.EnvironmentCode);
+            Assert.Equal("http.request.completed", (string)saved.EventCode);
+            Assert.Equal("/api/v1/system/health", (string)saved.RouteTemplate);
+            Assert.Equal(200, (int)saved.HttpStatusCode);
+            Assert.Null((string?)saved.SanitizedException);
+            Assert.Empty(await connection.QueryAsync("PRAGMA foreign_key_check"));
+        }
+        finally
+        {
+            DeleteTemporaryDatabase(databasePath);
+        }
+    }
+
+    [Fact]
     public async Task AuditInsertCommitsAndRollsBackWithItsUnitOfWork()
     {
         var databasePath = CreateTemporaryPath();
@@ -280,7 +343,7 @@ public sealed class SqliteFoundationTests
     }
 
     private static string CreateTemporaryPath() =>
-        Path.Combine(Path.GetTempPath(), $"klop-core-{Guid.NewGuid():N}.db");
+        Path.Combine(Path.GetTempPath(), $"klop-core-api-{Guid.NewGuid():N}.db");
 
     private static void DeleteTemporaryDatabase(string databasePath)
     {

@@ -1,6 +1,7 @@
 using KLOP.Core.Api.Authentication;
 using KLOP.Core.Api.Exceptions;
 using KLOP.Core.Api.Extensions;
+using KLOP.Core.Api.Logging;
 using KLOP.Core.Api.Middleware;
 using KLOP.Core.Application.Abstractions.Configuration;
 using KLOP.Core.Application.Abstractions.Security;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.OpenApi;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using Serilog.Events;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -23,8 +25,25 @@ if (!builder.Environment.IsDevelopment() && !builder.Environment.IsProduction())
 
 builder.Host.UseSerilog((_, loggerConfiguration) =>
     loggerConfiguration.Enrich.FromLogContext()
+        .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Fatal)
+        .MinimumLevel.Override("Microsoft.AspNetCore.Hosting.Diagnostics", LogEventLevel.Fatal)
         .Enrich.WithProperty("ApplicationName", "KLOP.Core.Api")
         .WriteTo.Console());
+
+var persistDevelopmentLogs = builder.Environment.IsDevelopment()
+    && builder.Configuration.GetValue("KlopCore:Logging:DatabaseEnabled", false);
+if (persistDevelopmentLogs)
+{
+    builder.Services.AddSingleton<OperationalLogBuffer>();
+    builder.Services.AddSingleton<IOperationalLogSink>(
+        serviceProvider => serviceProvider.GetRequiredService<OperationalLogBuffer>());
+    builder.Services.AddSingleton<IHostedService>(
+        serviceProvider => serviceProvider.GetRequiredService<OperationalLogBuffer>());
+}
+else
+{
+    builder.Services.AddSingleton<IOperationalLogSink, DisabledOperationalLogSink>();
+}
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
@@ -57,13 +76,9 @@ builder.Services.AddOpenTelemetry()
     .WithTracing(tracing =>
     {
         tracing.AddAspNetCoreInstrumentation()
-            .AddHttpClientInstrumentation()
-            .AddSqlClientInstrumentation();
-        if (builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"] is { Length: > 0 } endpoint)
-        {
-            tracing.AddOtlpExporter(options => options.Endpoint = new Uri(endpoint));
-        }
-    });
+                .AddHttpClientInstrumentation()
+                .AddSqlClientInstrumentation();
+        });
 
 var app = builder.Build();
 var databaseOptions = app.Services.GetRequiredService<DatabaseProviderOptions>();
@@ -75,18 +90,11 @@ if (app.Environment.IsDevelopment() && databaseOptions.Provider == DatabaseProvi
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseRouting();
 app.UseMiddleware<CorrelationIdMiddleware>();
-app.UseSerilogRequestLogging(options =>
-{
-    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
-    {
-        diagnosticContext.Set("CorrelationId", httpContext.Items["X-Correlation-ID"]);
-        diagnosticContext.Set("RouteTemplate", httpContext.GetEndpoint()?.DisplayName);
-    };
-});
+app.UseMiddleware<OperationalRequestLoggingMiddleware>();
 
 app.UseHttpsRedirection();
-app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 

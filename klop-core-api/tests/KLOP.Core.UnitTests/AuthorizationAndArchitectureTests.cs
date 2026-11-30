@@ -75,7 +75,7 @@ public sealed class AuthorizationAndArchitectureTests
         var apiSource = Path.Combine(projectRoot, "src", "KLOP.Core.Api");
         var sourceFiles = Directory.EnumerateFiles(apiSource, "*.cs", SearchOption.AllDirectories);
         var forbiddenMappings = new System.Text.RegularExpressions.Regex(
-            @"\bMap(?:Get|Post|Put|Delete|Group)\s*\(",
+            @"\bMap(?:Get|Post|Put|Delete|Group|Path)\s*\(",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         Assert.All(sourceFiles, file =>

@@ -16,3 +16,15 @@ not network identity. Production SQL Server credentials, migrations,
 deployment, external integrations, and security review are HOLD items. API
 errors do not include stack traces or connection details. No permissive CORS is
 configured.
+
+Swagger and OpenAPI are Development-only and require the same valid service
+key as API routes. Authorization remains database-backed and deny-by-default;
+unknown permission requirements do not grant access. Credential-store
+availability failures fail closed and return 503, missing or invalid keys
+return 401, and authenticated permission denials return 403.
+
+Future Platform integration is not implemented. Its contract must derive actor
+and tenant context from a trusted Platform session, use separate APPLICATION
+and ADMIN keys, store secrets outside source control, and enforce HTTPS and a
+private network. Client-supplied tenant identifiers or an API key alone are not
+trusted caller identity.
