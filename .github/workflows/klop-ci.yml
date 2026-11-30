@@ -16,6 +16,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  platform-studio:
+    name: Platform offline Studio snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check manifests and offline validators
+        run: |
+          studio=klop-next-platform-api/database/studio
+          for dir in "$studio" "$studio/v1.1" "$studio/v1.2"; do
+            (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+          done
+          python3 -B "$studio/studio.py" --db "$studio/v1.2/KlopPlatform.db" inspect
+          python3 -B "$studio/studio.py" --db "$studio/v1.2/KlopPlatform.db" validate
+          python3 -B "$studio/v1.1/validate.py"
+          python3 -B "$studio/v1.2/validate.py"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cp -a "$studio" "$work/studio"
+          python3 -B "$work/studio/v1.2/test_rebuild.py"
+          for dir in "$studio" "$studio/v1.1" "$studio/v1.2"; do
+            (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+          done
+
   backend:
     name: Backend build and unit tests
     runs-on: ubuntu-latest
