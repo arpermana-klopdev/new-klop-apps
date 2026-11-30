@@ -33,11 +33,7 @@ public sealed class OperationalRequestLoggingMiddleware(
             {
                 logger.Log(
                     statusCode >= 500 ? LogLevel.Error : statusCode >= 400 ? LogLevel.Warning : LogLevel.Information,
-                    "HTTP request completed {HttpMethod} {RouteTemplate} {HttpStatusCode} in {DurationMilliseconds} ms",
-                    logEntry.HttpMethod,
-                    logEntry.RouteTemplate,
-                    logEntry.HttpStatusCode,
-                    logEntry.DurationMilliseconds);
+                    "HTTP request completed.");
             }
             catch
             {
