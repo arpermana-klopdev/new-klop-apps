@@ -22,6 +22,7 @@ Configure Development SQL access and the required SQL-backed runtime settings fi
 - [Project structure](docs/PROJECT_STRUCTURE.md)
 - [API endpoints](docs/API_ENDPOINTS.md)
 - [Database integration and migrations](docs/DATABASE_INTEGRATION.md)
+- [Offline SQLite Database Studio](database/STUDIO.md)
 - [Observed database dependencies](docs/DATABASE_DEPENDENCIES.md)
 - [v1.5 auth/session migration readiness and DBA checklist](docs/DATABASE_V1_5_DEPLOYMENT.md)
 - [Known issues and validation gates](docs/KNOWN_ISSUES.md)
