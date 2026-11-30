@@ -13,9 +13,8 @@ public sealed class ProblemDetailsExceptionHandler(
         CancellationToken cancellationToken)
     {
         logger.LogError(
-            "Unhandled request failure. ExceptionType={ExceptionType} TraceId={TraceId}",
-            exception.GetType().Name,
-            httpContext.TraceIdentifier);
+            "Unhandled request failure. ExceptionType={ExceptionType}",
+            exception.GetType().Name);
 
         httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
         await problemDetailsService.WriteAsync(new ProblemDetailsContext
@@ -26,7 +25,7 @@ public sealed class ProblemDetailsExceptionHandler(
                 Status = StatusCodes.Status500InternalServerError,
                 Title = "An unexpected error occurred.",
                 Detail = "The server could not complete the request.",
-                Instance = httpContext.Request.Path
+                Instance = null
             }
         });
         return true;

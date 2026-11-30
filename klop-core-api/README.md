@@ -3,9 +3,9 @@
 **KLOP CORE FOUNDATION v1.0 — DRAFT / REVIEW REQUIRED**
 
 An independent .NET 10 Controller-based service foundation for KLOP CORE. The
-solution is contained in this `klop-core` folder; its HTTP service assembly is
-`KLOP.Core.Api` (`klop-core-api`). It does not reference or modify the existing
-KLOP NEXT Platform API.
+solution is contained in this `klop-core-api` folder; its HTTP service assembly
+is `KLOP.Core.Api`. It does not reference or modify the existing KLOP NEXT
+Platform API.
 
 ## Status
 
@@ -13,13 +13,14 @@ Implemented: Clean Architecture project boundaries, controller routing, static
 service API-key authentication, database-backed permission checks, Development
 SQLite initialization, parameterized named queries, SQL Server Stored Procedure
 call contracts, basic configuration metadata, ProblemDetails, correlation IDs,
-Serilog console logging, OpenTelemetry tracing, append-only audit/security
-records, tests, and an offline SQLite design snapshot.
+safe Serilog console request events, bounded Development SQLite operational
+logs, append-only audit/security records, tests, and an offline SQLite design
+snapshot.
 
 Proposed/HOLD: Production SQL Server connectivity and deployment, production
 credentials, SQL Server schema/procedure execution, administrative APIs, log
-retention, migrations, and all business processing components. This is not
-Production Ready and is not FROZEN.
+retention, migrations, OTLP export, and all business processing components.
+This is not Production Ready and is not FROZEN.
 
 ## Prerequisites
 
@@ -32,7 +33,7 @@ Production Ready and is not FROZEN.
 From the repository root in PowerShell:
 
 ```powershell
-Set-Location .\klop-core
+Set-Location .\klop-core-api
 dotnet restore .\KLOP.Core.sln
 dotnet build .\KLOP.Core.sln --configuration Release
 dotnet test .\KLOP.Core.sln --configuration Release
@@ -44,14 +45,19 @@ pwsh -NoLogo -NoProfile -File .\scripts\validate-database.ps1
 The Development API initializes `src/KLOP.Core.Api/App_Data/KlopCoreDB.db`;
 the ignored runtime database is separate from the committed
 `database/studio/KlopCoreDB.db` design snapshot. Start the API once, stop it,
-then provision a synthetic local credential. Provisioning prints the raw key
+then provision a synthetic local credential. Development operational request
+logs are enabled by `KlopCore:Logging:DatabaseEnabled` in
+`appsettings.Development.json`; the shared default is disabled and Production
+does not register the SQLite logging buffer. The queue is bounded to 512
+records, drops new records when full, and keeps safe console output as fallback.
+No retention job or OTLP exporter is active. Provisioning prints the raw key
 once; save it securely and never paste it into source control, logs, or issue
 comments.
 
 ```powershell
 Set-Location .\src\KLOP.Core.Api
 dotnet run
-# Stop the API, then return to the klop-core directory.
+# Stop the API, then return to the klop-core-api directory.
 Set-Location ..\..
 .\scripts\provision-local-api-key.ps1 -AccountCode KLOP_PLATFORM_APP
 Set-Location .\src\KLOP.Core.Api

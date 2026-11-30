@@ -54,6 +54,23 @@ public sealed class ApiAuthenticationIntegrationTests
     }
 
     [Fact]
+    public async Task FailedAuthenticationDoesNotPersistMalformedKeyIdentifier()
+    {
+        using var factory = new CoreApiFactory();
+        using var client = factory.CreateClient();
+        var presentedKey = $"kcp_{new string('z', 32)}_{new string('a', 43)}";
+        using var response = await SendWithKeyAsync(
+            client,
+            "/api/v1/system/health",
+            presentedKey);
+
+        var recordedEvent = Assert.Single(factory.SecurityEvents);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(recordedEvent.KeyIdentifier);
+        Assert.DoesNotContain(presentedKey, JsonSerializer.Serialize(recordedEvent), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CredentialStoreFailureReturnsServiceUnavailableWithoutLeakingDetails()
     {
         using var factory = new CoreApiFactory();

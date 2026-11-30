@@ -5,7 +5,7 @@ using KLOP.Core.Domain.Entities;
 namespace KLOP.Core.Api.Logging;
 
 public sealed class OperationalLogBuffer(IServiceScopeFactory serviceScopeFactory)
-    : IOperationalLogSink, IHostedService
+    : IOperationalLogSink, IHostedService, IDisposable
 {
     private const int Capacity = 512;
     private readonly Channel<ApplicationLogEntry> _channel = Channel.CreateBounded<ApplicationLogEntry>(

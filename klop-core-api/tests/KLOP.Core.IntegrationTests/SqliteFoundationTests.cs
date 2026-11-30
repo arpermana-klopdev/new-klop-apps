@@ -343,7 +343,7 @@ public sealed class SqliteFoundationTests
     }
 
     private static string CreateTemporaryPath() =>
-        Path.Combine(Path.GetTempPath(), $"klop-core-{Guid.NewGuid():N}.db");
+        Path.Combine(Path.GetTempPath(), $"klop-core-api-{Guid.NewGuid():N}.db");
 
     private static void DeleteTemporaryDatabase(string databasePath)
     {

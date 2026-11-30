@@ -26,6 +26,15 @@ The current Platform API uses a different endpoint mapping style; CORE follows
 this specification's explicit controller requirement instead. No project
 reference to `klop-next-platform-api` exists.
 
+Controller composition is `AddControllers()` plus `MapControllers()` with
+attribute-routed controllers. The architecture validator rejects Minimal API
+route methods, `MapPath`, missing controller registration, and controllers
+without `[ApiController]` and `[Route]`.
+
+The Development operational-log buffer is an explicitly registered logging
+hosted service, not a business worker. It is not registered outside Development
+or when `KlopCore:Logging:DatabaseEnabled` is false.
+
 ## Proposed boundaries only
 
 Integration Layer, Channel Adapters, Document Repository, Orchestration,
@@ -38,3 +47,7 @@ business-processing implementation or external connection is included.
 
 SQL Server procedure contracts are prepared but not executed. No Production
 connectivity, database provisioning, or deployment behavior has been verified.
+Future Platform integration requires a trusted platform-session-derived actor
+and tenant context, separate secret keys for APPLICATION and ADMIN roles,
+approved secret storage, HTTPS, and private network restrictions. CORE does not
+currently accept tenant context from a client or make Platform API calls.

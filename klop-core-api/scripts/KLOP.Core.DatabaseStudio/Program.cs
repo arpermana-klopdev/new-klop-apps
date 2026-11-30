@@ -7,7 +7,7 @@ using KLOP.Core.Infrastructure.Persistence;
 if (args.Length < 2)
 {
     Console.Error.WriteLine(
-        "Usage: KLOP.Core.DatabaseStudio <build|validate|provision-key> <klop-core-project-root> [account-code] [runtime-db-path] [expiry-days]");
+        "Usage: KLOP.Core.DatabaseStudio <build|validate|provision-key> <klop-core-api-project-root> [account-code] [runtime-db-path] [expiry-days]");
     return 2;
 }
 
