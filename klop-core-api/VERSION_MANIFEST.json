@@ -1,0 +1,12 @@
+{
+  "project": "KLOP CORE FOUNDATION",
+  "version": "1.0",
+  "status": "DRAFT / REVIEW REQUIRED",
+  "targetFramework": "net10.0",
+  "database": {
+    "name": "KlopCoreDB",
+    "version": 1,
+    "snapshot": "database/studio/KlopCoreDB.db",
+    "sha256": "e5c494f90d02e284ea85419a9322fab214d48db386bfbbc6919c20e49d35b96f"
+  }
+}

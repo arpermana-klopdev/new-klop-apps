@@ -1,0 +1,25 @@
+{
+  "database": "KlopCoreDB",
+  "version": 1,
+  "provider": "SQLite",
+  "sqlServerSchemaPrefixMappings": {
+    "iam_": "iam.",
+    "cfg_": "cfg.",
+    "mst_": "mst.",
+    "tnt_": "tnt.",
+    "aud_": "aud.",
+    "log_": "log."
+  },
+  "reservedSchemas": [
+    "intg",
+    "doc",
+    "job",
+    "wf",
+    "prc",
+    "map",
+    "val",
+    "evt",
+    "outp",
+    "ext"
+  ]
+}

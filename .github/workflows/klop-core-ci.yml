@@ -1,0 +1,53 @@
+name: KLOP CORE CI
+
+on:
+  push:
+    paths:
+      - "klop-core/**"
+      - ".github/workflows/klop-core-ci.yml"
+  pull_request:
+    paths:
+      - "klop-core/**"
+      - ".github/workflows/klop-core-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore klop-core/KLOP.Core.sln
+      - name: Release build
+        run: dotnet build klop-core/KLOP.Core.sln --configuration Release --no-restore
+      - name: Unit and SQLite integration tests
+        run: dotnet test klop-core/KLOP.Core.sln --configuration Release --no-build --logger "console;verbosity=normal"
+      - name: Validate architecture
+        run: pwsh -NoLogo -NoProfile -File klop-core/scripts/validate-architecture.ps1
+      - name: Build and validate SQLite snapshot
+        run: |
+          dotnet run --project klop-core/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- build "$GITHUB_WORKSPACE/klop-core"
+          dotnet run --project klop-core/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj --configuration Release --no-build -- validate "$GITHUB_WORKSPACE/klop-core"
+          git diff --exit-code -- klop-core/database/studio/KlopCoreDB.db klop-core/database/studio/VERSION_MANIFEST.json klop-core/VERSION_MANIFEST.json
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.24.x
+      - name: Install Gitleaks
+        run: go install github.com/gitleaks/gitleaks/v8@v8.24.0
+      - name: Scan CORE project for secrets
+        run: "$HOME/go/bin/gitleaks" detect --source=klop-core --no-git --verbose

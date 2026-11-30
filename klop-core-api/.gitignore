@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+App_Data/
+logs/
+*.db-wal
+*.db-shm
+*.local.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.pem
