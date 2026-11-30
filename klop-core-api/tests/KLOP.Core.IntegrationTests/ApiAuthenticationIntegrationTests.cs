@@ -1,10 +1,12 @@
 using System.Net;
 using System.Data.Common;
 using System.Text.Json;
+using Dapper;
 using KLOP.Core.Application.Abstractions.Security;
 using KLOP.Core.Application.Features.Identity;
 using KLOP.Core.Application.Interfaces;
 using KLOP.Core.Domain.Entities;
+using KLOP.Core.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -149,6 +151,50 @@ public sealed class ApiAuthenticationIntegrationTests
         Assert.Contains("X-API-Key", openApi, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task DevelopmentRequestLoggingPersistsSafeRouteMetadataOnly()
+    {
+        using var factory = new CoreApiFactory();
+        using var client = factory.CreateClient();
+        const string querySecret = "synthetic-query-secret-must-not-be-logged";
+        const string correlationSecret = "synthetic-correlation-secret-must-not-be-logged";
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/v1/system/health?api_key={querySecret}");
+        request.Headers.Add("X-API-Key", CoreApiFactory.ApplicationKey);
+        request.Headers.Add("X-Correlation-ID", correlationSecret);
+
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var connection = new SqliteConnection(
+            $"Data Source={factory.DatabasePath};Pooling=False");
+        await connection.OpenAsync();
+        string? storedLog = null;
+        for (var attempt = 0; attempt < 50 && storedLog is null; attempt++)
+        {
+            storedLog = await connection.QuerySingleOrDefaultAsync<string>(
+                """
+                SELECT RouteTemplate || '|' || SanitizedPropertiesJson || '|' ||
+                       COALESCE(CorrelationId, '') || '|' || COALESCE(SanitizedException, '')
+                FROM log_ApplicationLogs
+                WHERE RouteTemplate = '/api/v1/system/health'
+                ORDER BY OccurredAtUtc DESC
+                LIMIT 1
+                """);
+            if (storedLog is null)
+            {
+                await Task.Delay(20);
+            }
+        }
+
+        Assert.NotNull(storedLog);
+        Assert.DoesNotContain(querySecret, storedLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(correlationSecret, storedLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(CoreApiFactory.ApplicationKey, storedLog, StringComparison.Ordinal);
+        Assert.DoesNotContain("api_key", storedLog, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Task<HttpResponseMessage> SendWithKeyAsync(
         HttpClient client,
         string path,
@@ -171,6 +217,7 @@ public sealed class ApiAuthenticationIntegrationTests
             $"klop-core-api-{Guid.NewGuid():N}.db");
         private readonly RecordingSecurityEventWriter _securityEventWriter = new();
         public IReadOnlyCollection<SecurityEvent> SecurityEvents => _securityEventWriter.Events;
+        public string DatabasePath => _databasePath;
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -184,6 +231,10 @@ public sealed class ApiAuthenticationIntegrationTests
                 }));
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<DatabaseProviderOptions>();
+                services.AddSingleton(new DatabaseProviderOptions(
+                    DatabaseProvider.Sqlite,
+                    $"Data Source={_databasePath};Foreign Keys=True;Pooling=False"));
                 services.RemoveAll<IApiKeyAuthenticator>();
                 services.AddSingleton<IApiKeyAuthenticator, FakeApiKeyAuthenticator>();
                 services.RemoveAll<ISecurityEventWriter>();
