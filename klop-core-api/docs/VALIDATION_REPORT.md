@@ -4,7 +4,10 @@
 
 Local validation ran on Linux. The .NET commands were run from a temporary
 directory containing a temporary `global.json` with SDK `10.0.404` pinned;
-`$repo` was `/home/runner/work/new-klop-apps/new-klop-apps`. Other paths below
+`$repo` was `/home/runner/work/new-klop-apps/new-klop-apps` and `$tmp` was
+created with `mktemp -d`. The directory was entered before invoking `dotnet`,
+so it selected the temporary SDK pin. For the SQLite commands, `$tmp/database`
+was populated with `$repo/klop-core-api/database/sqlite`. Other paths below
 are relative to that repository root. No live SQL Server, external service,
 SMTP, production credential, deployment, or real tenant data was used.
 
@@ -68,6 +71,10 @@ command. The corrected workflow uses `ubuntu-latest`, `actions/setup-dotnet`
 for .NET 10, read-only `contents` permission, and has no deployment step.
 
 Local YAML validation passed, but GitHub execution of this change remains
-subject to repository Actions approval. SQL Server procedure execution,
-Production behavior, HTTPS/private-network enforcement, OTLP export, and
-deployment were not tested.
+subject to repository Actions approval. The final-head KLOP CORE CI push run
+`46418387745` for `05a28c9de617213f8ede45f9e6d3f7fdd8f7dec3` is
+`action_required` and created zero jobs; no remote job outcome is available
+until the owner approves Actions. The earlier push run `46416359620` also
+created zero jobs and has no failed-job logs, so it does not identify a code or
+workflow failure. SQL Server procedure execution, Production behavior,
+HTTPS/private-network enforcement, OTLP export, and deployment were not tested.
