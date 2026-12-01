@@ -1,17 +1,17 @@
 # KLOP Platform API Endpoint Inventory
 
-**Current source:** Feature modules under `src/KLOP.Platform.Api/Endpoints/`; `Program.cs` is the composition root. The full route/method/authentication/rate-limit inventory is maintained in [API_CONTRACT_VERIFICATION.md](docs/api/API_CONTRACT_VERIFICATION.md).
+**Current source:** MVC route adapters under `src/KLOP.Platform.Api/Controllers/`; `Program.cs` is the composition root. Existing handler implementations remain under `src/KLOP.Platform.Api/Endpoints/`. The route, authorization, and rate-limit contract is maintained in [API_CONTRACT_VERIFICATION.md](api/API_CONTRACT_VERIFICATION.md) and asserted by `ApiRouteContractTests`.
 
-The API retains 15 `/api/v1` operations and three infrastructure routes. The generated OpenAPI document contains all 18 operations and matches the pre-refactor build snapshot exactly. The live API was not started for this structural refactor because startup loads SQL-backed runtime settings.
+The controller endpoint model exposes 73 routes when platform legal-document administration is enabled, including health/readiness and JWKS. The MVC convention removes the 10 platform legal-document administration routes when that feature is disabled; the registration action also retains the configured Development terms-bypass request contract. The 73-route test inventory is an exact method-and-template comparison against the pre-migration contract.
 
 ## Feature map
 
-- Authentication: `src/KLOP.Platform.Api/Endpoints/Authentication/AuthenticationEndpoints.cs`
-- Tenants and memberships: `src/KLOP.Platform.Api/Endpoints/Tenants/TenantEndpoints.cs`
-- Master data: `src/KLOP.Platform.Api/Endpoints/MasterData/MasterDataEndpoints.cs`
-- System, health, and JWKS: `src/KLOP.Platform.Api/Endpoints/System/SystemEndpoints.cs`
-- Shared `/api/v1` validation filter and route registration: `src/KLOP.Platform.Api/Endpoints/PlatformEndpointMappings.cs`
+- Authentication and registration: `src/KLOP.Platform.Api/Controllers/AuthenticationController.cs`
+- Tenants and memberships: `src/KLOP.Platform.Api/Controllers/TenantsController.cs`
+- Master data and public legal terms: `MasterDataController.cs` and `PublicLegalTermsController.cs`
+- Platform legal documents, registrations, role permissions, notifications, and system configuration: their corresponding controllers under `src/KLOP.Platform.Api/Controllers/`
+- Health and JWKS: `src/KLOP.Platform.Api/Controllers/SystemController.cs`
 
-All endpoints continue to delegate business and persistence work to Application services or ports. No SQL statements or table DML were added to HTTP handlers. Procedure dependencies are documented in [DATABASE_DEPENDENCIES.md](docs/DATABASE_DEPENDENCIES.md). The route-contract test checks all 18 route patterns, explicit method metadata, tenant authorization, auth rate limits, auth summaries, and selected response statuses.
+Controllers are thin adapters that reuse existing endpoint handlers and Application services; no SQL statements or table DML were added. Procedure dependencies are documented in [DATABASE_DEPENDENCIES.md](DATABASE_DEPENDENCIES.md). The route-contract test checks all 73 route patterns, anonymous/protected metadata, platform permission codes and policies, auth rate limits, registration request selection, upload size/content type, and validation envelopes.
 
-The refresh route continues to require the existing protected cookie and exact configured Origin. Tenant permission checks remain in the authorization handler and stored procedures. Login compatibility remains a separately documented blocker; no real-user login or session flow was exercised.
+The refresh route continues to require the existing protected cookie and exact configured Origin. Tenant permission checks remain in their existing handlers and stored procedures. Readiness remains method-unconstrained at runtime and is explicitly retained in generated documentation. Multipart upload request documentation is preserved by an OpenAPI operation transformer. Login compatibility remains a separately documented blocker; no real-user login or session flow was exercised.

@@ -5,7 +5,7 @@
 - **Domain** — API-independent identity, tenant, and master-data models.
 - **Application** — feature use cases, request contracts, FluentValidation rules, security primitives, and repository/runtime/notification/security ports. It does not reference SQL Server or Infrastructure.
 - **Infrastructure** — Dapper/SqlClient implementations of the ports, stored-procedure parameter mapping, SQL-backed settings, connection creation, JWT/key management, and SMTP delivery.
-- **API** — feature endpoint modules, refresh-cookie HTTP handling, authorization integration, health checks, middleware, logging, observability, OpenAPI, and dependency-injection composition.
+- **API** — thin MVC controllers over the existing feature handlers, refresh-cookie HTTP handling, authorization integration, health checks, middleware, logging, observability, OpenAPI, and dependency-injection composition.
 
 The dependency direction is API → Application and Infrastructure; Application → Domain; Infrastructure → Application. The API also references Domain explicitly for its public route contracts. Domain and Application do not depend on concrete SQL implementations. See [the detailed backend architecture](architecture/BACKEND_ARCHITECTURE.md).
 

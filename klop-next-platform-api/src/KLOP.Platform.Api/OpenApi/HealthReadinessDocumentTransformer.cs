@@ -9,7 +9,8 @@ internal sealed class HealthReadinessDocumentTransformer : IOpenApiDocumentTrans
         CancellationToken cancellationToken)
     {
         var endpoints = context.ApplicationServices.GetRequiredService<EndpointDataSource>().Endpoints;
-        if (!endpoints.OfType<RouteEndpoint>().Any(endpoint => endpoint.RoutePattern.RawText == "/health/ready"))
+        if (!endpoints.OfType<RouteEndpoint>().Any(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText?.Trim('/'), "health/ready", StringComparison.Ordinal)))
             return;
 
         var schema = await context.GetOrCreateSchemaAsync(typeof(HealthResponse), cancellationToken: cancellationToken);

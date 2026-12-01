@@ -1,7 +1,5 @@
 using KLOP.Platform.Application;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 
 namespace KLOP.Platform.Api;
@@ -30,20 +28,5 @@ public sealed class PlatformPermissionHandler(IPlatformPermissionRepository repo
         {
             context.Fail();
         }
-    }
-}
-
-public static class PlatformPermissionEndpointExtensions
-{
-    public static TBuilder RequirePlatformPermission<TBuilder>(
-        this TBuilder builder, string permissionCode)
-        where TBuilder : IEndpointConventionBuilder
-    {
-        var policy = new AuthorizationPolicyBuilder()
-            .RequireAuthenticatedUser()
-            .AddRequirements(new PlatformPermissionRequirement(permissionCode))
-            .Build();
-        builder.RequireAuthorization(policy);
-        return builder;
     }
 }

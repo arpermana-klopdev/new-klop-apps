@@ -6,7 +6,8 @@ using Serilog.Context;
 
 namespace KLOP.Platform.Api.Logging;
 
-internal sealed class RoutineHealthCheckLoggingMetadata
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class RoutineHealthCheckLoggingMetadata : Attribute
 {
 }
 
