@@ -281,6 +281,12 @@ public sealed class SqliteRuntimeTests
                     RuntimeDatabaseProvider.SQLite, true));
 
             var writer = fixture.CreateRegistrationFactory();
+            var danglingSidecar = fixture.RuntimePath + "-shm";
+            File.CreateSymbolicLink(danglingSidecar, fixture.RuntimePath + ".missing");
+            var danglingException = Assert.Throws<InvalidOperationException>(() => writer.Open());
+            Assert.Equal("The SQLite registration runtime is unavailable or invalid.", danglingException.Message);
+            File.Delete(danglingSidecar);
+
             File.CreateSymbolicLink(fixture.RuntimePath + "-wal", source);
             var exception = Assert.Throws<InvalidOperationException>(() => writer.Open());
             Assert.Equal("The SQLite registration runtime is unavailable or invalid.", exception.Message);

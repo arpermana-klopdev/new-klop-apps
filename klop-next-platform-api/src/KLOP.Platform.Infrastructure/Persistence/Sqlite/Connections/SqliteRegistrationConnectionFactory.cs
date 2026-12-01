@@ -91,7 +91,12 @@ public sealed class SqliteRegistrationConnectionFactory
             foreach (var suffix in SidecarSuffixes)
             {
                 var sidecar = runtime + suffix;
-                if (File.Exists(sidecar) || Directory.Exists(sidecar))
+                var sidecarFile = new FileInfo(sidecar);
+                var sidecarDirectory = new DirectoryInfo(sidecar);
+                if (sidecarFile.LinkTarget is not null || sidecarDirectory.LinkTarget is not null)
+                    throw new InvalidOperationException();
+
+                if (sidecarFile.Exists || sidecarDirectory.Exists)
                 {
                     ValidateNoReparsePoints(sidecar);
                     if ((File.GetAttributes(sidecar) & FileAttributes.Directory) != 0 ||
