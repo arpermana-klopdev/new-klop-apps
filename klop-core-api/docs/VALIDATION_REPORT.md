@@ -82,10 +82,10 @@ for .NET 10, read-only `contents` permission, and has no deployment step.
 
 Local YAML validation passed, but GitHub execution remains subject to repository
 Actions approval. The latest available KLOP CORE CI run when this report was
-updated is `46707884455` for commit `afee37bda2b19da141beb3f6e1db4f54c1468239`
+updated is `46709600909` for commit `c908e1bc5d035e0320fb82d35e5fd1a0a3aed5f8`
 (PR #32). Its conclusion is `action_required`, with zero jobs; the GitHub job
 log endpoint reports “No failed jobs found” and `total_jobs=0`. This is neither
-a remote pass nor evidence of a code failure. The later uncommitted changes in
-this PR therefore have no remote CI result yet. SQL Server procedure execution,
+a remote pass nor evidence of a code failure. No remote CI result is available
+for any subsequent PR changes yet. SQL Server procedure execution,
 Production behavior, HTTPS/private-network enforcement, OTLP export, and
 deployment were not tested.
