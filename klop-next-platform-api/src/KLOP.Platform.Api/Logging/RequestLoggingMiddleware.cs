@@ -118,6 +118,12 @@ public sealed class ApiExceptionHandlingMiddleware(
             await ApiHelpers.Error(context, StatusCodes.Status403Forbidden,
                 "REGISTRATION_DISABLED", "Tenant registration is disabled.").ExecuteAsync(context);
         }
+        catch (PlatformFeatureUnavailableException)
+        {
+            await ApiHelpers.Error(context, StatusCodes.Status503ServiceUnavailable,
+                "FEATURE_UNAVAILABLE", "This feature is temporarily unavailable with the selected provider.")
+                .ExecuteAsync(context);
+        }
         catch (UnknownTenantTypeException)
         {
             await ApiHelpers.Error(context, StatusCodes.Status400BadRequest,

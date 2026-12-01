@@ -1,7 +1,6 @@
-using System.Data;
 using System.Globalization;
-using Dapper;
 using KLOP.Platform.Application;
+using KLOP.Platform.Domain;
 
 namespace KLOP.Platform.Infrastructure;
 
@@ -30,38 +29,27 @@ public sealed record RuntimeSettings(
     bool NotificationTemplatesEnabled = false,
     bool NotificationDeliveryAuditEnabled = false) : IPlatformRuntimeSettings
 {
-    private sealed class ConfigRow
-    {
-        public string? ConfigurationValue { get; set; }
-        public string ValueType { get; set; } = "";
-        public string StorageType { get; set; } = "";
-    }
-
     public static async Task<RuntimeSettings> Load(
         SqlConnectionFactory factory,
         bool developmentTermsBypassEnabled = false,
+        CancellationToken cancellationToken = default) =>
+        await Load(new SqlServerRuntimeConfigurationReader(factory), developmentTermsBypassEnabled,
+            cancellationToken);
+
+    public static async Task<RuntimeSettings> Load(
+        IRuntimeConfigurationReader reader,
+        bool developmentTermsBypassEnabled = false,
         CancellationToken cancellationToken = default)
     {
-        using var connection = factory.Open();
-
-        async Task<ConfigRow?> Read(string key)
-        {
-            var parameters = new DynamicParameters();
-            parameters.Add("ConfigurationKey", key, DbType.AnsiString, size: 150);
-            return await connection.QuerySingleOrDefaultAsync<ConfigRow>(
-                new CommandDefinition("cfg.usp_Configuration_GetByKey",
-                    parameters,
-                    commandType: CommandType.StoredProcedure,
-                    commandTimeout: 20,
-                    cancellationToken: cancellationToken));
-        }
+        await using var readerLifetime = reader;
+        Task<ConfigurationEntry?> Read(string key) => reader.GetConfiguration(key, cancellationToken);
 
         async Task<string> Required(string key, string expectedType)
         {
             var row = await Read(key);
             if (row is null || row.StorageType != "PLAIN" || row.ValueType != expectedType ||
                 string.IsNullOrWhiteSpace(row.ConfigurationValue))
-                throw new InvalidOperationException($"Required SQL configuration '{key}' is absent or invalid.");
+                throw new InvalidOperationException($"Required runtime configuration '{key}' is absent or invalid.");
             return row.ConfigurationValue.Trim();
         }
 
@@ -71,7 +59,7 @@ public sealed record RuntimeSettings(
             if (row is null)
                 return null;
             if (row.StorageType != "PLAIN" || row.ValueType != expectedType)
-                throw new InvalidOperationException($"Invalid type for SQL configuration '{key}'.");
+                throw new InvalidOperationException($"Invalid type for runtime configuration '{key}'.");
             return string.IsNullOrWhiteSpace(row.ConfigurationValue) ? null : row.ConfigurationValue.Trim();
         }
 
@@ -81,7 +69,7 @@ public sealed record RuntimeSettings(
             if (row is null)
                 return null;
             if (row.StorageType != "KEYVAULT_REFERENCE" || row.ValueType != "STRING")
-                throw new InvalidOperationException($"SQL configuration '{key}' must be a string Key Vault reference.");
+                throw new InvalidOperationException($"Runtime configuration '{key}' must be a string Key Vault reference.");
             return string.IsNullOrWhiteSpace(row.ConfigurationValue) ? null : row.ConfigurationValue.Trim();
         }
 
@@ -90,7 +78,7 @@ public sealed record RuntimeSettings(
             var raw = await Required(key, "INTEGER");
             if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ||
                 value < minimum || value > maximum)
-                throw new InvalidOperationException($"SQL configuration '{key}' is outside its allowed range.");
+                throw new InvalidOperationException($"Runtime configuration '{key}' is outside its allowed range.");
             return value;
         }
 
@@ -98,7 +86,7 @@ public sealed record RuntimeSettings(
         {
             var raw = await Required(key, "BOOLEAN");
             if (!bool.TryParse(raw, out var value))
-                throw new InvalidOperationException($"SQL configuration '{key}' must be a boolean.");
+                throw new InvalidOperationException($"Runtime configuration '{key}' must be a boolean.");
             return value;
         }
 
@@ -109,7 +97,7 @@ public sealed record RuntimeSettings(
                 return fallback;
             if (row.StorageType != "PLAIN" || row.ValueType != "BOOLEAN" ||
                 !bool.TryParse(row.ConfigurationValue, out var value))
-                throw new InvalidOperationException($"SQL configuration '{key}' must be a boolean.");
+                throw new InvalidOperationException($"Runtime configuration '{key}' must be a boolean.");
             return value;
         }
 
@@ -118,11 +106,11 @@ public sealed record RuntimeSettings(
         var allowedOrigin = await Required("web.allowed_origin", "STRING");
         if (!Uri.TryCreate(issuer, UriKind.Absolute, out var issuerUri) ||
             issuerUri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("SQL configuration 'auth.jwt.issuer' must be an HTTPS URI.");
+            throw new InvalidOperationException("Runtime configuration 'auth.jwt.issuer' must be an HTTPS URI.");
         if (!Uri.TryCreate(allowedOrigin, UriKind.Absolute, out var originUri) ||
             originUri.Scheme != Uri.UriSchemeHttps || originUri.AbsolutePath != "/" ||
             !string.IsNullOrEmpty(originUri.Query) || !string.IsNullOrEmpty(originUri.Fragment))
-            throw new InvalidOperationException("SQL configuration 'web.allowed_origin' must be an HTTPS origin without a path.");
+            throw new InvalidOperationException("Runtime configuration 'web.allowed_origin' must be an HTTPS origin without a path.");
 
         var smtpRequireTls = await Flag("smtp.require_tls");
         var smtpUsername = await Optional("smtp.username", "STRING");
