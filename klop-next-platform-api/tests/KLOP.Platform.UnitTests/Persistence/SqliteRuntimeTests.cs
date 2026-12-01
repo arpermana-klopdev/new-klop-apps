@@ -256,6 +256,7 @@ public sealed class SqliteRuntimeTests
     public void SQLiteRegistrationWriterRejectsHardlinkAndSymlinkAliases()
     {
         using var fixture = new RuntimeFixture();
+        fixture.PrepareRegistrationWriter();
         var source = SqliteConnectionFactory.ResolveStudioSourcePath();
         var aliasRoot = Path.Combine(Path.GetTempPath(), $"klop-sqlite-alias-{Guid.NewGuid():N}");
         var aliasRuntime = Path.Combine(aliasRoot, "runtime", "KlopPlatform.db");
@@ -281,6 +282,7 @@ public sealed class SqliteRuntimeTests
                     RuntimeDatabaseProvider.SQLite, true));
 
             var writer = fixture.CreateRegistrationFactory();
+            using (writer.Open()) { }
             var danglingSidecar = fixture.RuntimePath + "-shm";
             File.CreateSymbolicLink(danglingSidecar, fixture.RuntimePath + ".missing");
             var danglingException = Assert.Throws<InvalidOperationException>(() => writer.Open());
@@ -423,6 +425,30 @@ public sealed class SqliteRuntimeTests
 
         public SqliteRegistrationConnectionFactory CreateRegistrationFactory() =>
             new(CreateFactory(), RuntimeDatabaseProvider.SQLite, isDevelopment: true);
+
+        public void PrepareRegistrationWriter()
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = RuntimePath,
+                Mode = SqliteOpenMode.ReadWrite,
+                ForeignKeys = true
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                PRAGMA user_version = 121;
+                CREATE TABLE runtime__Metadata (Key TEXT PRIMARY KEY, Value TEXT NOT NULL);
+                INSERT INTO runtime__Metadata (Key, Value)
+                VALUES ('runtime_recipe', 'sqlite-registration-v1.0');
+                INSERT INTO runtime__Metadata (Key, Value)
+                VALUES ('runtime_source_sha256', $sourceHash);
+                """;
+            command.Parameters.AddWithValue("$sourceHash", Convert.ToHexString(
+                SHA256.HashData(File.ReadAllBytes(SqliteConnectionFactory.ResolveStudioSourcePath())))
+                .ToLowerInvariant());
+            command.ExecuteNonQuery();
+        }
 
         public void Deactivate(string key)
         {
