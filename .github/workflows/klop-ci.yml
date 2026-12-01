@@ -102,6 +102,8 @@ jobs:
         run: dotnet build tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release --no-restore
       - name: Backend unit and API contract regression tests
         run: dotnet test tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release --no-build --no-restore --logger "console;verbosity=normal"
+      - name: Provisioned SQLite API host smoke tests
+        run: python3 -B database/sqlite/api_smoke_test.py
 
   frontend:
     name: Frontend contracts, regression and build

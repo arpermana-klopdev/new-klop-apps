@@ -1,7 +1,9 @@
+using System.Security.Cryptography;
 using KLOP.Platform.Application;
 using KLOP.Platform.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace KLOP.Platform.UnitTests.Persistence;
@@ -74,6 +76,46 @@ public sealed class SqliteRuntimeTests
         Assert.False(settings.OrganizationRegistrationEnabled);
         Assert.True(settings.LegalConsentEnforcement);
         Assert.EndsWith(".invalid", settings.SmtpHost, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeSettingsAndRepeatedReadinessLeaveReaderLifetimeWithCaller()
+    {
+        using var fixture = new RuntimeFixture();
+        var factory = fixture.CreateFactory();
+        var reader = new TrackingRuntimeConfigurationReader(
+            new SqliteRuntimeConfigurationReader(factory));
+
+        var settings = await RuntimeSettings.Load(reader);
+        var repository = new SqliteReadOnlyRepository(factory, settings, reader);
+        await repository.CheckDatabase(CancellationToken.None);
+        await repository.CheckDatabase(CancellationToken.None);
+
+        Assert.Equal(0, reader.DisposeCount);
+    }
+
+    [Fact]
+    public async Task SQLiteDependencyRegistrationUsesOnlySQLiteAndUnavailableEmailServices()
+    {
+        using var fixture = new RuntimeFixture();
+        var configuration = new ConfigurationBuilder().Build();
+        using var keyMaterial = new KeyMaterial(RSA.Create(3072), "sqlite-di-test");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var factory = fixture.CreateFactory();
+        services.AddSingleton<IRuntimeConfigurationReader>(
+            new SqliteRuntimeConfigurationReader(factory));
+        services.AddPlatformSqliteInfrastructure(
+            factory, fixture.Settings, new KeyVaultSecrets(configuration), keyMaterial);
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPlatformRepository>();
+
+        Assert.IsType<SqliteUnavailableEmailSender>(provider.GetRequiredService<IVerificationEmailSender>());
+        Assert.Null(provider.GetService<ISmtpMailTransport>());
+        Assert.Null(provider.GetService<SqlConnectionFactory>());
+        Assert.Equal(7, (await repository.OrganizationTypes(CancellationToken.None)).Count);
     }
 
     [Fact]
@@ -188,6 +230,22 @@ public sealed class SqliteRuntimeTests
         {
             ["Database:Provider"] = provider
         }).Build();
+
+    private sealed class TrackingRuntimeConfigurationReader(IRuntimeConfigurationReader inner)
+        : IRuntimeConfigurationReader
+    {
+        public int DisposeCount { get; private set; }
+
+        public Task<KLOP.Platform.Domain.ConfigurationEntry?> GetConfiguration(
+            string key, CancellationToken cancellationToken) =>
+            inner.GetConfiguration(key, cancellationToken);
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCount++;
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private sealed class RuntimeFixture : IDisposable
     {

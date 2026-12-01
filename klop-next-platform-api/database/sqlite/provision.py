@@ -56,6 +56,7 @@ EMPTY_RUNTIME_TABLES = (
     "reg__OrganizationOnboardingDetails",
     "mst__RolePermissions",
 )
+SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
 def digest(path: Path) -> str:
@@ -87,6 +88,11 @@ def provision(output: Path) -> None:
         raise ValueError("unsafe-output")
     if destination.exists() or destination.is_symlink():
         raise FileExistsError("output-exists")
+    if any(
+        Path(f"{destination}{suffix}").exists() or Path(f"{destination}{suffix}").is_symlink()
+        for suffix in SIDECAR_SUFFIXES
+    ):
+        raise FileExistsError("output-sidecar-exists")
     if source.stat().st_nlink != 1:
         raise ValueError("pinned-source-linked")
 
@@ -142,7 +148,7 @@ def provision(output: Path) -> None:
     except Exception:
         if created:
             destination.unlink(missing_ok=True)
-            for suffix in ("-wal", "-shm", "-journal"):
+            for suffix in SIDECAR_SUFFIXES:
                 Path(f"{destination}{suffix}").unlink(missing_ok=True)
         raise
 

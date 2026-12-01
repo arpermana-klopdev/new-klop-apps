@@ -32,16 +32,17 @@ public sealed record RuntimeSettings(
     public static async Task<RuntimeSettings> Load(
         SqlConnectionFactory factory,
         bool developmentTermsBypassEnabled = false,
-        CancellationToken cancellationToken = default) =>
-        await Load(new SqlServerRuntimeConfigurationReader(factory), developmentTermsBypassEnabled,
-            cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        await using var reader = new SqlServerRuntimeConfigurationReader(factory);
+        return await Load(reader, developmentTermsBypassEnabled, cancellationToken);
+    }
 
     public static async Task<RuntimeSettings> Load(
         IRuntimeConfigurationReader reader,
         bool developmentTermsBypassEnabled = false,
         CancellationToken cancellationToken = default)
     {
-        await using var readerLifetime = reader;
         Task<ConfigurationEntry?> Read(string key) => reader.GetConfiguration(key, cancellationToken);
 
         async Task<string> Required(string key, string expectedType)
