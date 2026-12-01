@@ -1,17 +1,23 @@
-# CORE-01 audit and invoice job contract
+# CORE-01 baseline audit and v1.1 document-management implementation
 
-**Status: proposal only; no document-processing implementation is enabled.**
+**Status: implementation in draft PR for owner review; not merged or deployed.**
+The owner-approved KLOP-CORE-IMPLEMENTATION-01 v1.1 scope supersedes
+conflicting v1.0 design-only instructions. This implementation is limited to
+`klop-core-api/`; it does not change Platform, UI, SQL Server, frozen artifacts,
+Studio snapshots, secrets, or user data.
 
-Scope: frozen roadmap `KLOP-MVP-3ROADMAPS-FROZEN-20261201`, CORE-01 / S02,
-S03, S06 (P0), with dependencies Platform P03/D01 and UI U02. The target
-local MVP date is 6 December 2026. The referenced roadmap is
-[the issue's source spreadsheet](https://docs.google.com/spreadsheets/d/1KJZGiclZkGTmLcqzMe97CVkMGG_KNucllttM8fIKdME/edit).
+Roadmap crosswalk: frozen `KLOP-MVP-3ROADMAPS-FROZEN-20261201`,
+CORE-01/S02/S03/S06/S07 and CORE-02/S10, with document/review prerequisites
+for CORE-03. Dependencies: Platform P03/D01 and UI U02. The 6 December 2026
+local MVP remains a target, not a PASS.
 
 ## Audited baseline
 
-The audited `main` baseline is commit
-[`f969b17aa6179b84d43abb650eff5712aa8316c1`](https://github.com/arpermana-klopdev/new-klop-apps/commit/f969b17aa6179b84d43abb650eff5712aa8316c1)
-(1 December 2026). Source links below are pinned to this commit:
+The original `main` baseline was
+[`f969b17aa6179b84d43abb650eff5712aa8316c1`](https://github.com/arpermana-klopdev/new-klop-apps/commit/f969b17aa6179b84d43abb650eff5712aa8316c1);
+the latest main reconciled for v1.1 was `f825872`, merged into this work
+branch by merge commit `8557346`. The initial baseline evidence is pinned to
+the former commit:
 
 - [Core solution and API startup](https://github.com/arpermana-klopdev/new-klop-apps/tree/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/src)
 - [Architecture and API contracts](https://github.com/arpermana-klopdev/new-klop-apps/tree/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/docs)
@@ -21,116 +27,69 @@ The audited `main` baseline is commit
 The baseline is a .NET 10 Clean Architecture service using MVC controllers,
 attribute routing, and `MapControllers()`; it does not use Minimal APIs or
 `MapPath`. API-key authentication uses `X-API-Key`; the seeded
-`KLOP_PLATFORM_APP` service account has type `APPLICATION`. Authorization is
-database-backed and denies unmapped permissions by default. The service key
-identifies that account, not a tenant or end user. See the pinned
-[authentication design](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/docs/AUTHENTICATION_DESIGN.md)
-and [authorization matrix](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/docs/AUTHORIZATION_MATRIX.md).
-Existing integration tests cover 401, 403, credential-store 503, protected
-Development OpenAPI, safe metadata, and API-key behavior. See
-[authentication tests](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/tests/KLOP.Core.IntegrationTests/ApiAuthenticationIntegrationTests.cs)
-and [authorization tests](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/tests/KLOP.Core.UnitTests/AuthorizationAndArchitectureTests.cs).
+`KLOP_PLATFORM_APP` account has type `APPLICATION`. Authorization is
+database-backed and denies unmapped permissions by default. A static service
+key identifies a service account, not a tenant or human actor.
 
-Development initializes SQLite `KlopCoreDB` v1. The committed Studio database
-is a historical design snapshot, SHA-256
-`e5c494f90d02e284ea85419a9322fab214d48db386bfbbc6919c20e49d35b96f`.
-SQL Server is HOLD: there is no production connection, schema execution, or
-migration. The Worker is a console placeholder which prints that no background
-processing is configured. This foundation is not an OCR/AI pipeline.
+Before this v1.1 change, Development initialized SQLite `KlopCoreDB` v1 and
+the Worker was a console placeholder. Neither OCR/AI processing nor business
+document flows were implemented. SQL Server remains HOLD. The historical
+Studio SQLite snapshot SHA-256 is
+`e5c494f90d02e284ea85419a9322fab214d48db386bfbbc6919c20e49d35b96f`; v1 and
+the committed snapshot remain unchanged.
 
-The repository's validation report records local Core build and test results
-for the foundation (34 tests total). For current GitHub evidence, Core CI run
-[46699299201](https://github.com/arpermana-klopdev/new-klop-apps/actions/runs/46699299201)
-on this task branch is `action_required` with zero jobs, so it provides no
-Core test result. Main run
-[46690701532](https://github.com/arpermana-klopdev/new-klop-apps/actions/runs/46690701532)
-passed its general KLOP CI jobs, but it does not run the Core-only workflow.
-This PR's results must therefore be reported from local commands and/or a
-Core CI run that actually executes jobs; no remote Core pass is claimed.
+## Delivered v1.1 slice
 
-## Proposed v1 HTTP contract
+- Additive SQLite v2 migration/seed for tenant groups and memberships,
+  documents and immutable versions, upload batches/items, append-only version
+  review decisions, scoped versioned configuration, and document audit.
+- RS256 Platform assertion verification bound to the authenticated
+  service-account ID; tenant/actor claims are trusted only after issuer,
+  audience, lifetime, signature, and scope checks.
+- MVC APIs for document types, tenant-scoped groups, multiple PDF uploads,
+  private version access, per-version review/history, and scoped configuration
+  drafts/publish/history.
+- Private Development local storage and an S3 adapter. Tests exercise S3 only
+  through an injected fake client; no live S3/Azure call or credential is used.
+- No Run/job endpoint, job/outbox schema, Worker, OCR, AI, canonical invoice,
+  XLSX, or integration to Platform/UI. Upload, review, and version creation
+  never dispatch work.
 
-The [OpenAPI document](openapi/document-jobs-v1.yaml) is the normative draft
-for a synthetic `INVOICE` workflow. It specifies:
+The full route, permissions, DTO, schema, UAT, backup, and rollback details
+are in [the v1.1 implementation guide](DOCUMENT_MANAGEMENT_V1_1.md) and
+[implemented OpenAPI](openapi/document-management-v1.yaml).
 
-- Service-only `POST /api/v1/document-jobs` with `Idempotency-Key`; the body
-  references an opaque `documentId` already registered to private storage.
-  File upload/intake is not part of this proposal.
-- Return `202 Accepted`, `jobId`, and a `Location` status URI only after the
-  database transaction durably commits the job, initial transition,
-  idempotency record, and outbox row. A retry of the same scoped key and
-  fingerprint returns the same job; reuse with a different fingerprint is 409.
-- Tenant-scoped `GET /api/v1/document-jobs/{jobId}`. A nonexistent and a
-  cross-tenant job both return 404. Expose status and safe error codes, never
-  raw provider details, prompts, extracted sensitive content, or stack traces.
-- A private output reference on completed jobs and
-  `GET /api/v1/document-jobs/{jobId}/output`, which rechecks tenant and
-  `document-output.read` permission. A reference is opaque, not a bearer
-  capability; no public object URL or storage key is returned.
-- Bounded RFC Problem Details. Missing/invalid authentication is 401;
-  authenticated permission denial is 403. Expected client errors include
-  400, 404, 409, 413, 415, 422, and 429; infrastructure unavailability is
-  503. Details are capped, sanitized, and never expose internal exception data.
+## Future manual Run contract
 
-### Trusted identity boundary
+`openapi/document-jobs-v1.yaml` is **design only**, not a current API
+description. A future explicit manual Run must:
 
-Every proposed route requires both the existing service API key and a
-Platform-issued signed identity assertion. A future verifier must validate
-signature, issuer, audience, expiry/not-before, and service-account binding.
-The verified claims supply tenant and actor IDs; request JSON and caller-chosen
-headers cannot override them. The current code has no such verifier, and an API
-key alone identifies only a service account, not an end user or tenant. Until a
-verified context is available, the routes must fail closed and remain
-unregistered. The Platform remains the sole browser-facing gateway. The
-proposed API-key permission codes are `document-job.create`,
-`document-job.read`, and `document-output.read`; existing deny-by-default
-authorization behavior is preserved.
+1. Target one exact tenant-owned immutable `DocumentVersionId` whose review
+   status is `APPROVED`; approval itself is never a Run.
+2. Authenticate the service key and signed Platform identity, authorize the
+   actor, and derive tenant/actor only from verified claims.
+3. Pin effective policy, processing profile, model, prompt, schema,
+   validation, template, and mapping versions on the durable run record.
+4. Scope idempotency by verified tenant, actor, and operation; return 409 for a
+   mismatched fingerprint.
+5. Commit job, initial transition, idempotency, audit, and outbox atomically
+   before returning 202 with `Location`.
+6. Use bounded retries and expiring leases; recover crashed workers by
+   compare-and-set. Outbox/worker delivery is at least once. Exactly-once
+   processing across DB, broker, AI, and storage is not claimed.
 
-## State and delivery contract
+## Evidence and gate status
 
-Allowed lifecycle:
+Local Release build and targeted identity, authorization, SQLite repository,
+review/configuration, and local/mock-storage checks are run during this
+implementation; exact full-suite/architecture results and final changed-file
+checks are recorded in `VALIDATION_REPORT.md`. Tests use generated synthetic
+content and ephemeral SQLite files only. Manual use of supplied documents
+remains owner-controlled and is not an automated pass.
 
-```text
-QUEUED -> RUNNING -> WAITING_RETRY -> QUEUED -> RUNNING -> ...
-                   -> REVIEW_REQUIRED
-                   -> COMPLETED
-                   -> FAILED
-```
-
-`REVIEW_REQUIRED`, `COMPLETED`, and `FAILED` are terminal for this MVP.
-`RUNNING` may return to `QUEUED`/`WAITING_RETRY` during lease recovery.
-Transitions are validated and appended transactionally with the state change.
-Retries use a bounded attempt count, scheduled availability, and bounded
-backoff with jitter; exhausted attempts become `FAILED`. A review outcome is
-not a processing failure.
-
-Workers claim jobs using a short transaction and a unique lease token plus
-expiry. Every heartbeat and completion is a compare-and-set on the current
-token and job state. On process loss, an expired lease is recovered and a
-transition/outbox record is committed before another attempt. The outbox
-publisher and worker delivery are **at least once**: duplicates are expected.
-Consumers must be idempotent by job/stage/version and tolerate replay. The
-design does not claim exactly-once execution across SQLite, a broker, external
-AI services, or object storage.
-
-Creation writes job, idempotency scope/fingerprint, initial transition, audit
-record, and outbox message in the same commit. A publisher can retry delivery
-until acknowledged; acknowledging before durable delivery is forbidden.
-Workers persist results and state transitions transactionally where possible,
-and use provider request IDs or idempotent output keys when available. External
-side effects can still be repeated after a crash.
-
-## Dependencies and non-goals
-
-Platform P03/D01 must establish authenticated service integration and trusted
-identity propagation; UI U02 can only use the Platform gateway and cannot call
-Core directly from a browser. Private document storage, local fixtures,
-S3/Azure adapters, OCR/AI adapters and recorded fixtures, canonical invoice
-validation, XLSX mapping/export, and formula-injection safeguards are future
-dependencies, not delivered here. SQL Server remains HOLD. No live cloud,
-deployment, credentials, or real tenant data are used. Acceptance gates remain
-NOT PASS until independently exercised.
-
-The schema design is recorded separately in
-[SQLITE_V2_INVOICE_PROPOSAL.md](SQLITE_V2_INVOICE_PROPOSAL.md). The v1 schema,
-manifest, and Studio snapshot are intentionally unchanged.
+The latest pre-final GitHub KLOP CORE CI run inspected is
+[46704609314](https://github.com/arpermana-klopdev/new-klop-apps/actions/runs/46704609314):
+`action_required`, zero jobs. GitHub returned no failed jobs/logs, so this is
+not evidence of a CI test pass or a code failure. Report this remote status
+separately from local test results. No merge, deployment, SQL Server
+execution, or live-cloud test is authorized.

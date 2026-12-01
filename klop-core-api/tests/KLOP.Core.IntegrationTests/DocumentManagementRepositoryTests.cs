@@ -95,6 +95,47 @@ public sealed class DocumentManagementRepositoryTests
     }
 
     [Fact]
+    public async Task MixedUploadBatchReturnsPerItemFailuresWithoutCancellingValidFiles()
+    {
+        var (path, repository, factory, _, actor) = await CreateRepositoryAsync();
+        try
+        {
+            var validContent = Encoding.UTF8.GetBytes("%PDF-1.7\nvalid");
+            var validHash = Convert.ToHexStringLower(SHA256.HashData(validContent));
+            var invalid = new DocumentUploadInput(
+                2,
+                "INVOICE",
+                "invalid.pdf",
+                null,
+                4,
+                "text/plain",
+                null,
+                "unsupported-file-type");
+
+            var batch = await repository.UploadBatchAsync(
+                actor,
+                "mixed-batch",
+                new string('e', 64),
+                null,
+                [CreateInput(validContent, validHash), invalid],
+                default);
+
+            Assert.Equal("PARTIAL", batch.StatusCode);
+            Assert.Equal(["STORED", "FAILED"], batch.Items.Select(item => item.StatusCode).ToArray());
+            Assert.Equal("unsupported-file-type", batch.Items.Last().ResultCode);
+            await using var connection = factory.CreateConnection();
+            Assert.Equal(0, await connection.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM doc_DocumentUploadBatchItems WHERE StatusCode = 'PENDING'"));
+            Assert.Empty(await connection.QueryAsync(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE '%Job%' OR name LIKE '%Outbox%')"));
+        }
+        finally
+        {
+            DeleteDatabase(path);
+        }
+    }
+
+    [Fact]
     public async Task VersionsHaveIndependentReviewAndConfigurationIsScopedAndVersioned()
     {
         var (path, repository, factory, _, actor) = await CreateRepositoryAsync();

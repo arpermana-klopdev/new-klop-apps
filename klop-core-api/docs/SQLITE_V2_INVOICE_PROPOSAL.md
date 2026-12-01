@@ -1,9 +1,19 @@
-# SQLite v2 invoice-processing schema proposal
+# Historical invoice-processing schema proposal
 
-**Proposal only. Not an executable migration or a runtime schema.**
+> **Superseded by owner-approved v1.1.** This historical v1.0 document
+> proposed a broad invoice-job schema only. It is not the implemented SQLite
+> v2 schema and must not be used as a migration or runtime table catalog.
+> The additive document-management migration is
+> `database/sqlite/schema/002_document_management.sql`; its exact tables,
+> relationships and migration/rollback rules are documented in
+> [DOCUMENT_MANAGEMENT_V1_1.md](DOCUMENT_MANAGEMENT_V1_1.md). No job,
+> outbox, OCR, AI, canonical invoice, mapping-profile, or output tables were
+> added. No Run endpoint or worker exists.
 
-This is an additive design for `KlopCoreDB` version 2 supporting the proposed
-synthetic invoice job contract. Do not apply it to Development or Production.
+**Historical proposal only. Not an executable migration or runtime schema.**
+
+This was an additive design for a proposed synthetic invoice job contract.
+Do not apply it to Development or Production.
 The `database/sqlite` scripts, source mapping, version manifests, and
 `database/studio/KlopCoreDB.db` v1 snapshot remain untouched and byte-for-byte
 preserved. Any later implementation requires a separately reviewed migration,

@@ -46,6 +46,10 @@ if ($controllerFiles.Count -eq 0) {
 }
 foreach ($controllerFile in $controllerFiles) {
     $controllerSource = Get-Content -Raw $controllerFile.FullName
+    if ($controllerSource -match '\babstract\s+class\s+\w+') {
+        continue
+    }
+
     if (($controllerSource -notmatch '\[ApiController\]') -or ($controllerSource -notmatch '\[Route\s*\(')) {
         throw "$($controllerFile.FullName) must use ApiController and attribute routing."
     }

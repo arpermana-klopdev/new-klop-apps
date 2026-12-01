@@ -51,12 +51,30 @@ public sealed class AwsS3ObjectClient(IAmazonS3 client) : IS3ObjectClient
         {
         }
 
+        if (!content.CanSeek)
+        {
+            throw new InvalidDataException("S3 document uploads require a rewindable bounded stream.");
+        }
+
+        var startPosition = content.Position;
+        var actualHash = await SHA256.HashDataAsync(content, cancellationToken);
+        var actualLength = content.Position - startPosition;
+        content.Position = startPosition;
+        if (actualLength != contentLength
+            || sha256.Length != 64
+            || !sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f')
+            || !CryptographicOperations.FixedTimeEquals(actualHash, Convert.FromHexString(sha256)))
+        {
+            throw new InvalidDataException("S3 document content did not match its verified metadata.");
+        }
+
         var request = new PutObjectRequest
         {
             BucketName = bucketName,
             Key = key,
             InputStream = content,
             AutoCloseStream = false,
+            CannedACL = S3CannedACL.Private,
             ServerSideEncryptionMethod = ServerSideEncryptionMethod.AES256
         };
         request.Headers.ContentLength = contentLength;

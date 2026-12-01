@@ -24,7 +24,11 @@ public sealed partial class DocumentManagementRepository
         if (items.Count is < 1 or > 10
             || !IsSha256(requestFingerprint)
             || string.IsNullOrWhiteSpace(idempotencyKey)
-            || idempotencyKey.Length > 128)
+            || idempotencyKey.Length > 128
+            || items.Any(item => item.ItemNumber is < 1 or > 10)
+            || !items.Select(item => item.ItemNumber)
+                .Order()
+                .SequenceEqual(Enumerable.Range(1, items.Count)))
         {
             throw new DocumentRequestException(400, "invalid-upload-batch", "The upload request is invalid.");
         }
@@ -34,31 +38,39 @@ public sealed partial class DocumentManagementRepository
             actor.ActorReference,
             idempotencyKey,
             cancellationToken);
-        var isReplay = existingBatch is not null;
         if (existingBatch is not null)
         {
-            if (!string.Equals(existingBatch.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
-            {
-                throw new DocumentRequestException(
-                    409,
-                    "idempotency-key-reused",
-                    "The idempotency key was already used for a different request.");
-            }
-
-            if (!string.IsNullOrWhiteSpace(groupId)
-                && !string.Equals(existingBatch.DocumentGroupId, groupId, StringComparison.Ordinal))
-            {
-                throw new DocumentRequestException(
-                    409,
-                    "idempotency-key-reused",
-                    "The idempotency key was already used for a different request.");
-            }
+            EnsureBatchReplayMatches(existingBatch, requestFingerprint, groupId);
         }
         else
         {
-            await CreatePendingBatchAsync(actor, idempotencyKey, requestFingerprint, groupId, items, cancellationToken);
+            try
+            {
+                await CreatePendingBatchAsync(
+                    actor,
+                    idempotencyKey,
+                    requestFingerprint,
+                    groupId,
+                    items,
+                    cancellationToken);
+            }
+            catch (SqliteException)
+            {
+                existingBatch = await FindBatchAsync(
+                    actor.TenantReference!,
+                    actor.ActorReference,
+                    idempotencyKey,
+                    cancellationToken);
+                if (existingBatch is null)
+                {
+                    throw;
+                }
+
+                EnsureBatchReplayMatches(existingBatch, requestFingerprint, groupId);
+            }
         }
 
+        var isReplay = existingBatch is not null;
         var batch = existingBatch
             ?? await FindBatchAsync(actor.TenantReference!, actor.ActorReference, idempotencyKey, cancellationToken)
             ?? throw new InvalidOperationException("The durable upload batch could not be reloaded.");
@@ -165,7 +177,8 @@ public sealed partial class DocumentManagementRepository
             || input.ValidationErrorCode is not null
             || !IsSha256(input.Sha256)
             || !IsSha256(requestFingerprint)
-            || idempotencyKey.Length is < 1 or > 128)
+            || idempotencyKey.Length is < 1 or > 128
+            || !HasValidUploadMetadata(input))
         {
             throw new DocumentRequestException(400, "invalid-document-version", "The document version request is invalid.");
         }
@@ -197,6 +210,14 @@ public sealed partial class DocumentManagementRepository
         if (current is null)
         {
             return null;
+        }
+
+        if (!string.Equals(current.DocumentTypeCode, input.DocumentTypeCode, StringComparison.Ordinal))
+        {
+            throw new DocumentRequestException(
+                400,
+                "document-type-mismatch",
+                "A version must retain the document type.");
         }
 
         if (current.CurrentVersionNumber != expectedCurrentVersion)
@@ -490,18 +511,21 @@ public sealed partial class DocumentManagementRepository
                 new { Code = item.DocumentTypeCode },
                 transaction.Transaction,
                 cancellationToken: cancellationToken));
-            var resultCode = item.ValidationErrorCode;
+            var resultCode = NormalizeUploadErrorCode(item.ValidationErrorCode)
+                ?? ValidateUploadMetadata(item);
             if (typeExists != 1)
             {
                 resultCode ??= "unsupported-document-type";
             }
 
             var itemStatus = resultCode is null ? "PENDING" : "FAILED";
+            var pendingDocumentId = itemStatus == "PENDING" ? Guid.NewGuid().ToString("N") : null;
+            var pendingDocumentVersionId = itemStatus == "PENDING" ? Guid.NewGuid().ToString("N") : null;
             var objectReference = itemStatus == "PENDING"
                 ? objectStorage.CreatePrivateReference(
                     actor.TenantReference!,
-                    Guid.NewGuid().ToString("N"),
-                    Guid.NewGuid().ToString("N"))
+                    pendingDocumentId!,
+                    pendingDocumentVersionId!)
                 : null;
             var storedType = typeExists == 1 ? item.DocumentTypeCode : "INVOICE";
             long? contentLength = item.ContentLength is >= 0 and <= 20 * 1024 * 1024
@@ -513,12 +537,14 @@ public sealed partial class DocumentManagementRepository
                 INSERT INTO doc_DocumentUploadBatchItems
                     (UploadBatchItemId, TenantReference, UploadBatchId, ItemNumber,
                      DocumentTypeCode, SanitizedFileName, Sha256, ContentLength,
-                     ContentType, PrivateObjectReference, DocumentId, DocumentVersionId,
+                     ContentType, PrivateObjectReference, PendingDocumentId,
+                     PendingDocumentVersionId, DocumentId, DocumentVersionId,
                      StatusCode, ResultCode)
                 VALUES
                     (@ItemId, @TenantReference, @BatchId, @ItemNumber,
                      @DocumentTypeCode, @FileName, @Sha256, @ContentLength,
-                     @ContentType, @ObjectReference, @DocumentId, @VersionId,
+                     @ContentType, @ObjectReference, @PendingDocumentId,
+                     @PendingDocumentVersionId, @DocumentId, @VersionId,
                      @Status, @ResultCode)
                 """,
                 new
@@ -533,6 +559,8 @@ public sealed partial class DocumentManagementRepository
                     ContentLength = itemStatus == "PENDING" ? contentLength : null,
                     ContentType = item.ContentType == "application/pdf" ? item.ContentType : null,
                     ObjectReference = objectReference,
+                    PendingDocumentId = pendingDocumentId,
+                    PendingDocumentVersionId = pendingDocumentVersionId,
                     DocumentId = (string?)null,
                     VersionId = (string?)null,
                     Status = itemStatus,
@@ -574,8 +602,10 @@ public sealed partial class DocumentManagementRepository
         DocumentUploadInput input,
         CancellationToken cancellationToken)
     {
-        var documentId = Guid.NewGuid().ToString("N");
-        var documentVersionId = Guid.NewGuid().ToString("N");
+        var documentId = item.PendingDocumentId
+            ?? throw new InvalidOperationException("The pending upload document identifier is missing.");
+        var documentVersionId = item.PendingDocumentVersionId
+            ?? throw new InvalidOperationException("The pending upload version identifier is missing.");
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         await transaction.Connection.ExecuteAsync(new CommandDefinition(
             """
@@ -836,6 +866,21 @@ public sealed partial class DocumentManagementRepository
             cancellationToken: cancellationToken));
     }
 
+    private static void EnsureBatchReplayMatches(
+        UploadBatchRow batch,
+        string requestFingerprint,
+        string? groupId)
+    {
+        if (!string.Equals(batch.RequestFingerprint, requestFingerprint, StringComparison.Ordinal)
+            || !string.Equals(batch.DocumentGroupId, groupId, StringComparison.Ordinal))
+        {
+            throw new DocumentRequestException(
+                409,
+                "idempotency-key-reused",
+                "The idempotency key was already used for a different request.");
+        }
+    }
+
     private async Task<UploadBatchRow?> FindBatchByIdAsync(
         string tenantReference,
         string batchId,
@@ -861,7 +906,8 @@ public sealed partial class DocumentManagementRepository
         var rows = await connection.QueryAsync<UploadBatchItemRow>(new CommandDefinition(
             """
             SELECT UploadBatchItemId, ItemNumber, Sha256, ContentLength, PrivateObjectReference,
-                   DocumentId, DocumentVersionId, VersionNumber, StatusCode, ResultCode
+                   PendingDocumentId, PendingDocumentVersionId, DocumentId, DocumentVersionId,
+                   VersionNumber, StatusCode, ResultCode
             FROM doc_DocumentUploadBatchItems
             WHERE TenantReference = @TenantReference AND UploadBatchId = @BatchId
             ORDER BY ItemNumber
@@ -920,6 +966,52 @@ public sealed partial class DocumentManagementRepository
     private static bool IsSha256(string? value) =>
         value is { Length: 64 } && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
+    private static string? ValidateUploadMetadata(DocumentUploadInput input)
+    {
+        if (input.Content is null)
+        {
+            return "upload-content-required";
+        }
+
+        if (!IsSha256(input.Sha256))
+        {
+            return "invalid-sha256";
+        }
+
+        if (input.ContentLength is < 1 or > 20 * 1024 * 1024)
+        {
+            return "file-size-exceeded";
+        }
+
+        if (!string.Equals(input.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return "unsupported-file-type";
+        }
+
+        return IsValidFileName(input.SanitizedFileName) ? null : "invalid-file-name";
+    }
+
+    private static string? NormalizeUploadErrorCode(string? value) =>
+        value is "empty-file"
+            or "file-size-exceeded"
+            or "batch-size-exceeded"
+            or "unsupported-file-type"
+            or "invalid-pdf-content"
+            or "invalid-file-name"
+            ? value
+            : value is null ? null : "invalid-upload-item";
+
+    private static bool HasValidUploadMetadata(DocumentUploadInput input) =>
+        input.ContentLength is >= 1 and <= 20 * 1024 * 1024
+        && string.Equals(input.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase)
+        && IsValidFileName(input.SanitizedFileName);
+
+    private static bool IsValidFileName(string fileName) =>
+        !string.IsNullOrWhiteSpace(fileName)
+        && fileName.Length <= 180
+        && !fileName.Contains('/') && !fileName.Contains('\\')
+        && !fileName.Any(char.IsControl);
+
     private sealed class UploadBatchRow
     {
         public required string UploadBatchId { get; init; }
@@ -935,6 +1027,8 @@ public sealed partial class DocumentManagementRepository
         public string? Sha256 { get; init; }
         public long? ContentLength { get; init; }
         public string? PrivateObjectReference { get; init; }
+        public string? PendingDocumentId { get; init; }
+        public string? PendingDocumentVersionId { get; init; }
         public string? DocumentId { get; init; }
         public string? DocumentVersionId { get; init; }
         public int? VersionNumber { get; init; }

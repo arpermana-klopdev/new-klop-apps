@@ -1,12 +1,13 @@
-openapi: 3.1.1
+openapi: 3.1.0
 info:
-  title: KLOP CORE Invoice Document Jobs (Proposal)
-  version: 1.0.0
+  title: KLOP CORE Future Manual Document Run
+  version: 1.1.0
   description: >-
-    Design-only service contract. These operations are not registered or
-    implemented. The Platform is the sole browser-facing gateway. Every
-    operation requires an API key and a verified Platform identity assertion;
-    tenant and actor values are never accepted from the request body.
+    Design-only contract for a future, explicit user-triggered processing run.
+    No Run route, job/outbox schema, worker, OCR, AI, canonical invoice or
+    generated output is implemented. Uploading, creating a version, or
+    approving a version never starts processing. Any later implementation
+    requires separate approval and tests.
 servers:
   - url: /
     description: Relative to the private Core service base URL.
@@ -14,17 +15,24 @@ security:
   - CoreServiceKey: []
     PlatformIdentityAssertion: []
 paths:
-  /api/v1/document-jobs:
+  /api/v1/documents/{documentId}/versions/{versionNumber}/runs:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
     post:
-      operationId: createInvoiceDocumentJob
-      summary: Queue processing for an already registered private document
-      x-required-permission: document-job.create
+      operationId: runApprovedDocumentVersion
+      summary: Manually start processing for one exact approved version
+      x-required-permission: document.run
       description: >-
-        Creates only synthetic INVOICE jobs. The documentId is an opaque
-        server-issued ID, never a path or URL. Returns 202 only after the job,
-        initial transition, idempotency record, audit record, and outbox
-        message have committed durably. Tenant and actor scope come only from
-        verified Platform identity claims.
+        This is a future manual action, not an upload/review side effect.
+        The service must verify that the exact immutable version belongs to
+        the assertion-derived tenant and has APPROVED review status; authorize
+        the actor; pin the effective policy, processing profile and all
+        applicable model/prompt/schema/validation/template/mapping versions;
+        and commit the job, initial transition, scoped idempotency record,
+        audit event and outbox row durably before returning 202. The request
+        cannot supply tenant or actor identity. Worker delivery is at least
+        once, not exactly once.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -32,329 +40,186 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateDocumentJobRequest"
+              $ref: "#/components/schemas/RunRequest"
             example:
-              documentId: doc_01JGF3T8Q6N2Z9B5W1A4X7C0KP
-              documentType: INVOICE
               processingProfile: invoice-mvp-v1
       responses:
         "202":
-          description: Job durably accepted; safe to poll the returned Location.
+          description: A run was durably committed and can be polled.
           headers:
             Location:
-              description: URI of the tenant-scoped job status resource.
-              schema:
-                type: string
-                format: uri-reference
+              schema: { type: string, format: uri-reference }
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DocumentJobAccepted"
-              example:
-                jobId: job_01JGF3V0K2CHM7P9X4W6B8N1QD
-                status: QUEUED
-                statusUrl: /api/v1/document-jobs/job_01JGF3V0K2CHM7P9X4W6B8N1QD
-                acceptedAt: "2026-12-01T17:00:00Z"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: Idempotency key reused with a different request fingerprint.
+                $ref: "#/components/schemas/RunAccepted"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422":
+          description: Exact document version is not approved or is unsupported.
           content:
             application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "415":
-          $ref: "#/components/responses/UnsupportedMediaType"
-        "422":
-          $ref: "#/components/responses/Unprocessable"
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-        "503":
-          $ref: "#/components/responses/Unavailable"
-  /api/v1/document-jobs/{jobId}:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/document-runs/{runId}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
     get:
-      operationId: getInvoiceDocumentJob
-      summary: Read status for a job in the verified tenant
-      x-required-permission: document-job.read
-      parameters:
-        - $ref: "#/components/parameters/JobId"
+      operationId: getDocumentRun
+      summary: Read a run in the verified tenant
+      x-required-permission: document.run.read
       responses:
         "200":
-          description: Status and safe, tenant-authorized output metadata.
+          description: Tenant-scoped run state and safe output metadata.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DocumentJobStatus"
-              example:
-                jobId: job_01JGF3V0K2CHM7P9X4W6B8N1QD
-                documentType: INVOICE
-                status: COMPLETED
-                attemptCount: 1
-                createdAt: "2026-12-01T17:00:00Z"
-                updatedAt: "2026-12-01T17:00:12Z"
-                output:
-                  outputId: out_01JGF41JM8RF3K2Y6D9W0A5BXC
-                  mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-                  downloadPath: /api/v1/document-jobs/job_01JGF3V0K2CHM7P9X4W6B8N1QD/output
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+                $ref: "#/components/schemas/RunStatus"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404":
-          description: Job is unknown or belongs to another tenant.
+          description: Run is unknown or belongs to another tenant.
           content:
             application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
-          $ref: "#/components/responses/Unavailable"
-  /api/v1/document-jobs/{jobId}/output:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/document-runs/{runId}/output:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
     get:
-      operationId: downloadInvoiceDocumentJobOutput
-      summary: Read a completed private XLSX output
+      operationId: downloadPrivateRunOutput
+      summary: Download a private output after a completed run
       x-required-permission: document-output.read
       description: >-
-        Rechecks tenant scope and document-output.read on every request.
-        No public object URL, storage path, or bearer-capability reference is
-        returned. The output is available only after COMPLETED.
-      parameters:
-        - $ref: "#/components/parameters/JobId"
+        Rechecks tenant ownership and permission. A private reference is an
+        opaque identifier, not a bearer capability; no public object URL or
+        storage path is returned.
       responses:
         "200":
-          description: Private generated workbook.
+          description: Private generated output.
           headers:
             Cache-Control:
-              schema:
-                type: string
-                const: no-store
-            Content-Disposition:
-              schema:
-                type: string
+              schema: { type: string, const: "private, no-store" }
           content:
-            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
-              schema:
-                type: string
-                format: binary
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: Job/output is unknown, not completed, or belongs to another tenant.
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
-          $ref: "#/components/responses/Unavailable"
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
     CoreServiceKey:
       type: apiKey
       in: header
       name: X-API-Key
-      description: Existing service API key; never expose it to browsers.
+      description: Existing service API key; never expose to a browser.
     PlatformIdentityAssertion:
       type: apiKey
       in: header
       name: X-Klop-Platform-Identity
-      description: >-
-        Proposed signed Platform assertion. Must be cryptographically verified
-        and bound to the service key; arbitrary client-supplied claims are
-        untrusted. No verifier currently exists.
+      description: Signed Platform assertion verified and bound to the service key.
   parameters:
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    VersionNumber:
+      name: versionNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      description: >-
-        Opaque caller-generated key, 1-128 printable ASCII characters. Scope
-        is the verified tenant, actor, and operation. A matching fingerprint
-        returns the original job; a different fingerprint returns 409.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 128
-        pattern: "^[!-~]{1,128}$"
-    JobId:
-      name: jobId
-      in: path
-      required: true
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 64
+      description: Scoped by verified tenant, actor and operation; same fingerprint replays, mismatch returns 409.
+      schema: { type: string, minLength: 1, maxLength: 128 }
   schemas:
-    CreateDocumentJobRequest:
+    RunRequest:
       type: object
       additionalProperties: false
-      required: [documentId, documentType, processingProfile]
+      required: [processingProfile]
       properties:
-        documentId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: Opaque ID of an existing document owned by the verified tenant.
-        documentType:
-          type: string
-          const: INVOICE
         processingProfile:
           type: string
-          const: invoice-mvp-v1
-    DocumentJobAccepted:
+          description: Name only; server resolves and pins a published profile version.
+          minLength: 1
+          maxLength: 64
+    RunAccepted:
       type: object
       additionalProperties: false
-      required: [jobId, status, statusUrl, acceptedAt]
+      required: [runId, status, statusUrl, acceptedAtUtc]
       properties:
-        jobId:
-          type: string
-        status:
-          type: string
-          const: QUEUED
-        statusUrl:
-          type: string
-          format: uri-reference
-        acceptedAt:
-          type: string
-          format: date-time
-    DocumentJobStatus:
+        runId: { type: string }
+        status: { type: string, const: QUEUED }
+        statusUrl: { type: string, format: uri-reference }
+        acceptedAtUtc: { type: string, format: date-time }
+    RunStatus:
       type: object
       additionalProperties: false
-      required: [jobId, documentType, status, attemptCount, createdAt, updatedAt]
+      required: [runId, documentId, documentVersionId, status, attemptCount, createdAtUtc, updatedAtUtc]
       properties:
-        jobId:
-          type: string
-        documentType:
-          type: string
-          const: INVOICE
+        runId: { type: string }
+        documentId: { type: string }
+        documentVersionId: { type: string }
         status:
           type: string
           enum: [QUEUED, RUNNING, WAITING_RETRY, REVIEW_REQUIRED, COMPLETED, FAILED]
-        attemptCount:
-          type: integer
-          minimum: 0
-        retryAfter:
-          type: string
-          format: date-time
-          description: Present only for WAITING_RETRY.
-        errorCode:
-          type: string
-          maxLength: 64
-          description: Stable safe code; no provider message or extracted content.
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-        output:
-          $ref: "#/components/schemas/PrivateOutputReference"
-    PrivateOutputReference:
-      type: object
-      additionalProperties: false
-      required: [outputId, mediaType, downloadPath]
-      properties:
-        outputId:
-          type: string
-          description: Opaque lookup reference, not an authorization token.
-        mediaType:
-          type: string
-          const: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-        downloadPath:
-          type: string
-          format: uri-reference
+        attemptCount: { type: integer, minimum: 0 }
+        retryAfterUtc: { type: [string, "null"], format: date-time }
+        errorCode: { type: [string, "null"], maxLength: 64 }
+        configurationSnapshot:
+          type: object
+          additionalProperties: { type: string, maxLength: 128 }
+        outputAvailable: { type: boolean }
+        createdAtUtc: { type: string, format: date-time }
+        updatedAtUtc: { type: string, format: date-time }
     Problem:
       type: object
-      description: Bounded sanitized RFC Problem Details response.
       additionalProperties: false
       properties:
-        type:
-          type: string
-          format: uri-reference
-          maxLength: 256
-        title:
-          type: string
-          maxLength: 128
-        status:
-          type: integer
-        detail:
-          type: string
-          maxLength: 512
-        instance:
-          type: string
-          format: uri-reference
-          maxLength: 256
-        code:
-          type: string
-          maxLength: 64
-        correlationId:
-          type: string
-          maxLength: 64
+        type: { type: string, maxLength: 256 }
+        title: { type: string, maxLength: 128 }
+        status: { type: integer }
+        code: { type: string, maxLength: 64 }
   responses:
     BadRequest:
-      description: Invalid or malformed request.
+      description: Invalid or malformed request; bounded sanitized details.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
       description: Missing or invalid service key or Platform assertion.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
-      description: Authenticated caller lacks the required Core permission.
+      description: Authenticated caller lacks the required permission.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }
     NotFound:
-      description: Document is unknown or outside the verified tenant.
+      description: Resource is unknown or outside the verified tenant.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    PayloadTooLarge:
-      description: Request exceeds the configured bounded request size.
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: Idempotency key conflict or state changed.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    UnsupportedMediaType:
-      description: Unsupported request media type.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    Unprocessable:
-      description: Document, profile, or request failed canonical validation.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    TooManyRequests:
-      description: Caller or tenant processing limit reached.
-      headers:
-        Retry-After:
-          schema:
-            type: integer
-            minimum: 1
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }
     Unavailable:
-      description: Durable storage or trusted identity dependency unavailable.
+      description: Required durable storage or processing dependency unavailable.
       content:
         application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
+          schema: { $ref: "#/components/schemas/Problem" }

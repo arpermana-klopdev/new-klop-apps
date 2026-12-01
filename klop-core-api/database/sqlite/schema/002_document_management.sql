@@ -123,11 +123,15 @@ CREATE TABLE IF NOT EXISTS doc_DocumentUploadBatchItems (
     ContentLength INTEGER CHECK (ContentLength IS NULL OR ContentLength BETWEEN 0 AND 20971520),
     ContentType TEXT,
     PrivateObjectReference TEXT,
+    PendingDocumentId TEXT,
+    PendingDocumentVersionId TEXT,
     DocumentId TEXT,
     DocumentVersionId TEXT,
     VersionNumber INTEGER CHECK (VersionNumber IS NULL OR VersionNumber > 0),
     StatusCode TEXT NOT NULL CHECK (StatusCode IN ('PENDING', 'STORED', 'DUPLICATE', 'FAILED')),
     ResultCode TEXT,
+    CHECK ((PendingDocumentId IS NULL AND PendingDocumentVersionId IS NULL)
+        OR (PendingDocumentId IS NOT NULL AND PendingDocumentVersionId IS NOT NULL)),
     UNIQUE (TenantReference, UploadBatchId, ItemNumber),
     FOREIGN KEY (TenantReference, UploadBatchId)
         REFERENCES doc_DocumentUploadBatches(TenantReference, UploadBatchId),

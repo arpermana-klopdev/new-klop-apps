@@ -1,0 +1,676 @@
+openapi: 3.1.0
+info:
+  title: KLOP CORE Document Management API
+  version: 1.1.0
+  description: >-
+    Implemented service-only MVC APIs for tenant document groups, private
+    multiple-PDF uploads, immutable versions, per-version review, and scoped
+    configuration. No upload, version, or review operation creates a processing
+    job. The Platform is the sole browser-facing gateway.
+servers:
+  - url: /
+    description: Relative to the private Core service base URL.
+security:
+  - CoreServiceKey: []
+    PlatformIdentityAssertion: []
+tags:
+  - name: Documents
+  - name: Groups
+  - name: Configuration
+paths:
+  /api/v1/document-types:
+    get:
+      tags: [Documents]
+      operationId: getDocumentTypes
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Active document type catalog.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentType"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/document-groups:
+    get:
+      tags: [Groups]
+      operationId: listDocumentGroups
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Groups owned by the verified tenant.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentGroup"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Groups]
+      operationId: createDocumentGroup
+      x-required-permission: document.group.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveDocumentGroup"
+      responses:
+        "201":
+          description: Group created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentGroup"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/document-groups/{groupId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+    get:
+      tags: [Groups]
+      operationId: getDocumentGroup
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Tenant-owned group.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentGroup"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Groups]
+      operationId: updateDocumentGroup
+      x-required-permission: document.group.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDocumentGroup"
+      responses:
+        "200":
+          description: Updated group and current row version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentGroup"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/document-groups/{groupId}/documents/{documentId}:
+    parameters:
+      - $ref: "#/components/parameters/GroupId"
+      - $ref: "#/components/parameters/DocumentId"
+    put:
+      tags: [Groups]
+      operationId: addDocumentToGroup
+      x-required-permission: document.group.manage
+      responses:
+        "204": { description: Membership added idempotently. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Groups]
+      operationId: removeDocumentFromGroup
+      x-required-permission: document.group.manage
+      responses:
+        "204": { description: Membership removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/documents:
+    get:
+      tags: [Documents]
+      operationId: listDocuments
+      x-required-permission: document.read
+      parameters:
+        - name: groupId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: Documents owned by the verified tenant.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Document"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/documents/uploads:
+    post:
+      tags: [Documents]
+      operationId: uploadDocumentBatch
+      summary: Store a bounded batch of private PDFs; does not start processing.
+      x-required-permission: document.upload
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/DocumentUploadRequest"
+      responses:
+        "201":
+          description: Upload batch completed or partially completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentUploadBatch"
+        "200":
+          description: Idempotent replay of a prior batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentUploadBatch"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/documents/{documentId}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Tenant-owned document metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/documents/{documentId}/versions:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    get:
+      tags: [Documents]
+      operationId: listDocumentVersions
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Immutable versions, newest first. Storage references are omitted.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentVersion"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Documents]
+      operationId: createDocumentVersion
+      x-required-permission: document.upload
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/CreateDocumentVersionRequest"
+      responses:
+        "201":
+          description: New immutable version created as PENDING_REVIEW.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentVersion"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+  /api/v1/documents/{documentId}/versions/{versionNumber}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
+    get:
+      tags: [Documents]
+      operationId: getDocumentVersion
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Exact tenant-owned version metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentVersion"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/documents/{documentId}/versions/{versionNumber}/content:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
+    get:
+      tags: [Documents]
+      operationId: downloadPrivateDocumentVersion
+      x-required-permission: document.read
+      description: >-
+        Rechecks tenant ownership for every download. The response is private
+        and non-cacheable; no storage key, path, or public URL is returned.
+      responses:
+        "200":
+          description: Private original PDF bytes.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "private, no-store" }
+            X-Content-Type-Options:
+              schema: { type: string, const: nosniff }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/documents/{documentId}/versions/{versionNumber}/reviews:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
+    get:
+      tags: [Documents]
+      operationId: getDocumentVersionReviewHistory
+      x-required-permission: document.read
+      responses:
+        "200":
+          description: Append-only decisions for this exact version.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReviewDecision"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/documents/{documentId}/versions/{versionNumber}/review:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
+    post:
+      tags: [Documents]
+      operationId: reviewDocumentVersion
+      x-required-permission: document.review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewDocumentVersion"
+      responses:
+        "200":
+          description: Reviewed exact version; decision and policy version are persisted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentVersion"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/document-configurations/{scopeCode}/{configTypeCode}/{configKey}:
+    parameters:
+      - $ref: "#/components/parameters/ScopeCode"
+      - $ref: "#/components/parameters/ConfigTypeCode"
+      - $ref: "#/components/parameters/ConfigKey"
+    get:
+      tags: [Configuration]
+      operationId: getDocumentConfigurationHistory
+      x-required-permission: document.configuration.read
+      responses:
+        "200":
+          description: Immutable configuration history in the matching verified scope.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentConfiguration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/document-configurations/{scopeCode}/{configTypeCode}/{configKey}/versions/{versionNumber}:
+    parameters:
+      - $ref: "#/components/parameters/ScopeCode"
+      - $ref: "#/components/parameters/ConfigTypeCode"
+      - $ref: "#/components/parameters/ConfigKey"
+      - $ref: "#/components/parameters/VersionNumber"
+    get:
+      tags: [Configuration]
+      operationId: getDocumentConfigurationVersion
+      x-required-permission: document.configuration.read
+      responses:
+        "200":
+          description: Exact configuration version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentConfiguration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/document-configurations/{scopeCode}/{configTypeCode}/{configKey}/drafts:
+    parameters:
+      - $ref: "#/components/parameters/ScopeCode"
+      - $ref: "#/components/parameters/ConfigTypeCode"
+      - $ref: "#/components/parameters/ConfigKey"
+    post:
+      tags: [Configuration]
+      operationId: saveDocumentConfigurationDraft
+      x-required-permission: document.configuration.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveConfigurationDraft"
+      responses:
+        "200":
+          description: New validated draft version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentConfiguration"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/document-configurations/{scopeCode}/{configTypeCode}/{configKey}/versions/{versionNumber}/publish:
+    parameters:
+      - $ref: "#/components/parameters/ScopeCode"
+      - $ref: "#/components/parameters/ConfigTypeCode"
+      - $ref: "#/components/parameters/ConfigKey"
+      - $ref: "#/components/parameters/VersionNumber"
+    post:
+      tags: [Configuration]
+      operationId: publishDocumentConfiguration
+      x-required-permission: document.configuration.manage
+      responses:
+        "200":
+          description: Published immutable configuration version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentConfiguration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/v1/document-configurations/effective/{configTypeCode}/{configKey}:
+    parameters:
+      - $ref: "#/components/parameters/ConfigTypeCode"
+      - $ref: "#/components/parameters/ConfigKey"
+    get:
+      tags: [Configuration]
+      operationId: getEffectiveDocumentConfiguration
+      x-required-permission: document.configuration.read
+      description: Tenant override wins; otherwise the published platform default is returned.
+      responses:
+        "200":
+          description: Effective tenant configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentConfiguration"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    CoreServiceKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Service credential; never expose to a browser.
+    PlatformIdentityAssertion:
+      type: apiKey
+      in: header
+      name: X-Klop-Platform-Identity
+      description: Signed Platform assertion verified by Core; arbitrary tenant headers/body values are ignored.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    VersionNumber:
+      name: versionNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    ScopeCode:
+      name: scopeCode
+      in: path
+      required: true
+      schema: { type: string, enum: [TENANT, PLATFORM] }
+    ConfigTypeCode:
+      name: configTypeCode
+      in: path
+      required: true
+      schema: { type: string, enum: [MASTER_DATA, UPLOAD_POLICY, REVIEW_POLICY] }
+    ConfigKey:
+      name: configKey
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        type: { type: string, maxLength: 256 }
+        title: { type: string, maxLength: 128 }
+        status: { type: integer }
+        code: { type: string, maxLength: 64 }
+    DocumentType:
+      type: object
+      required: [code, displayName, isActive]
+      properties:
+        code: { type: string }
+        displayName: { type: string }
+        isActive: { type: boolean }
+    SaveDocumentGroup:
+      type: object
+      additionalProperties: false
+      required: [groupName]
+      properties:
+        groupName: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: [string, "null"], maxLength: 1000 }
+    UpdateDocumentGroup:
+      allOf:
+        - $ref: "#/components/schemas/SaveDocumentGroup"
+        - type: object
+          required: [expectedRowVersion]
+          properties:
+            expectedRowVersion: { type: integer, minimum: 1 }
+    DocumentGroup:
+      type: object
+      required: [groupId, groupName, documentCount, rowVersion, createdAtUtc]
+      properties:
+        groupId: { type: string }
+        groupName: { type: string }
+        description: { type: [string, "null"] }
+        documentCount: { type: integer, minimum: 0 }
+        rowVersion: { type: integer, minimum: 1 }
+        createdAtUtc: { type: string, format: date-time }
+        updatedAtUtc: { type: [string, "null"], format: date-time }
+    DocumentUploadRequest:
+      type: object
+      required: [files, documentTypeCodes]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, format: binary }
+        documentTypeCodes:
+          type: array
+          description: One code applied to all files, or one code per file in order.
+          items: { type: string, maxLength: 64 }
+        groupId: { type: [string, "null"], maxLength: 64 }
+    DocumentUploadBatch:
+      type: object
+      required: [uploadBatchId, statusCode, isReplay, items]
+      properties:
+        uploadBatchId: { type: string }
+        statusCode: { type: string, enum: [COMPLETED, PARTIAL, FAILED] }
+        isReplay: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            required: [itemNumber, statusCode]
+            properties:
+              itemNumber: { type: integer }
+              statusCode: { type: string, enum: [STORED, DUPLICATE, FAILED] }
+              resultCode: { type: [string, "null"], maxLength: 64 }
+              documentId: { type: [string, "null"] }
+              versionNumber: { type: [integer, "null"] }
+    Document:
+      type: object
+      properties:
+        documentId: { type: string }
+        documentTypeCode: { type: string }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        contentLength: { type: integer }
+        currentVersionNumber: { type: integer }
+        currentReviewStatus: { type: string }
+        versionCount: { type: integer }
+        sanitizedFileName: { type: string }
+        createdAtUtc: { type: string, format: date-time }
+    CreateDocumentVersionRequest:
+      type: object
+      required: [expectedCurrentVersion, file]
+      properties:
+        expectedCurrentVersion: { type: integer, minimum: 1 }
+        file: { type: string, format: binary }
+    DocumentVersion:
+      type: object
+      properties:
+        documentId: { type: string }
+        documentVersionId: { type: string }
+        versionNumber: { type: integer }
+        predecessorVersionId: { type: [string, "null"] }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        contentLength: { type: integer }
+        sanitizedFileName: { type: string }
+        reviewStatus: { type: string, enum: [PENDING_REVIEW, APPROVED, REJECTED] }
+        createdAtUtc: { type: string, format: date-time }
+    ReviewDocumentVersion:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [APPROVE, REJECT] }
+        reason: { type: [string, "null"], maxLength: 1000 }
+    ReviewDecision:
+      type: object
+      properties:
+        reviewDecisionId: { type: string }
+        documentId: { type: string }
+        documentVersionId: { type: string }
+        decisionCode: { type: string }
+        actorReference: { type: string }
+        reason: { type: [string, "null"] }
+        policyVersionId: { type: string }
+        occurredAtUtc: { type: string, format: date-time }
+    SaveConfigurationDraft:
+      type: object
+      required: [configuration]
+      properties:
+        configuration: { type: object }
+        expectedDraftVersion: { type: [integer, "null"], minimum: 1 }
+    DocumentConfiguration:
+      type: object
+      properties:
+        configVersionId: { type: string }
+        scopeCode: { type: string, enum: [PLATFORM, TENANT] }
+        tenantReference: { type: [string, "null"] }
+        configTypeCode: { type: string }
+        configKey: { type: string }
+        versionNumber: { type: integer }
+        statusCode: { type: string, enum: [DRAFT, PUBLISHED] }
+        configurationJson: { type: string }
+        createdAtUtc: { type: string, format: date-time }
+        createdByActorReference: { type: string }
+        publishedAtUtc: { type: [string, "null"], format: date-time }
+        publishedByActorReference: { type: [string, "null"] }
+  responses:
+    BadRequest:
+      description: Invalid or malformed request; response details are bounded.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing or invalid API key or verified Platform assertion.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Authenticated caller lacks the database-backed permission or tenant scope.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Resource is unknown or outside the verified tenant.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: Idempotency or optimistic-concurrency conflict.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    PayloadTooLarge:
+      description: Request exceeds active upload bounds.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unprocessable:
+      description: Configuration validation failed.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unavailable:
+      description: Required durable storage or published policy is unavailable.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }

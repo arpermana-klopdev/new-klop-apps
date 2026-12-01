@@ -14,7 +14,7 @@ public sealed partial class DocumentManagementRepository
         string configKey,
         CancellationToken cancellationToken)
     {
-        EnsureConfigurationScope(actor, scopeCode);
+        EnsureConfigurationScope(actor, scopeCode, configTypeCode);
         EnsureSqlite();
         await using var connection = connectionFactory.CreateConnection();
         var rows = await connection.QueryAsync<ConfigurationVersionRow>(new CommandDefinition(
@@ -45,7 +45,7 @@ public sealed partial class DocumentManagementRepository
         int? versionNumber,
         CancellationToken cancellationToken)
     {
-        EnsureConfigurationScope(actor, scopeCode);
+        EnsureConfigurationScope(actor, scopeCode, configTypeCode);
         EnsureSqlite();
         await using var connection = connectionFactory.CreateConnection();
         var sql = ConfigurationSelect + """
@@ -87,7 +87,7 @@ public sealed partial class DocumentManagementRepository
         int? expectedDraftVersion,
         CancellationToken cancellationToken)
     {
-        EnsureConfigurationScope(actor, scopeCode);
+        EnsureConfigurationScope(actor, scopeCode, configTypeCode);
         EnsureSqlite();
         var validation = DocumentConfigurationValidator.Validate(configTypeCode, configKey, configurationJson);
         if (!validation.IsValid)
@@ -182,7 +182,7 @@ public sealed partial class DocumentManagementRepository
         int versionNumber,
         CancellationToken cancellationToken)
     {
-        EnsureConfigurationScope(actor, scopeCode);
+        EnsureConfigurationScope(actor, scopeCode, configTypeCode);
         EnsureSqlite();
         await using var transaction = await unitOfWork.BeginAsync(cancellationToken);
         var draft = await transaction.Connection.QuerySingleOrDefaultAsync<ConfigurationVersionRow>(
@@ -315,11 +315,15 @@ public sealed partial class DocumentManagementRepository
         }
     }
 
-    private static void EnsureConfigurationScope(DocumentActorContext actor, string scopeCode)
+    private static void EnsureConfigurationScope(
+        DocumentActorContext actor,
+        string scopeCode,
+        string configTypeCode)
     {
         if (scopeCode != actor.ScopeCode
             || (scopeCode == "TENANT" && string.IsNullOrWhiteSpace(actor.TenantReference))
-            || scopeCode is not ("TENANT" or "PLATFORM"))
+            || scopeCode is not ("TENANT" or "PLATFORM")
+            || (scopeCode == "TENANT" && configTypeCode == "MASTER_DATA"))
         {
             throw new DocumentRequestException(
                 404,

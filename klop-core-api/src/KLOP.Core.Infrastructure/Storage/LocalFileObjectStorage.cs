@@ -42,44 +42,52 @@ public sealed partial class LocalFileObjectStorage : IObjectStorage
             return;
         }
 
-        var created = false;
+        var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await using var destination = new FileStream(
-                target,
+            await using (var destination = new FileStream(
+                temporary,
                 FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
                 81920,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            created = true;
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[81920];
-            long copied = 0;
-            int read;
-            while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+                FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                copied += read;
-                hash.AppendData(buffer, 0, read);
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer = new byte[81920];
+                long copied = 0;
+                int read;
+                while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    copied += read;
+                    hash.AppendData(buffer, 0, read);
+                    await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                }
+
+                var actualHash = Convert.ToHexStringLower(hash.GetHashAndReset());
+                if (copied != contentLength || !CryptographicOperations.FixedTimeEquals(
+                        Convert.FromHexString(actualHash),
+                        Convert.FromHexString(sha256)))
+                {
+                    throw new InvalidDataException("Stored document content did not match its verified metadata.");
+                }
             }
 
-            var actualHash = Convert.ToHexStringLower(hash.GetHashAndReset());
-            if (copied != contentLength || !CryptographicOperations.FixedTimeEquals(
-                    Convert.FromHexString(actualHash),
-                    Convert.FromHexString(sha256)))
+            try
             {
-                throw new InvalidDataException("Stored document content did not match its verified metadata.");
+                File.Move(temporary, target);
+            }
+            catch (IOException) when (File.Exists(target))
+            {
+                await VerifyExistingAsync(target, contentLength, sha256, cancellationToken);
             }
         }
-        catch
+        finally
         {
-            if (created && File.Exists(target))
+            if (File.Exists(temporary))
             {
-                File.Delete(target);
+                File.Delete(temporary);
             }
-
-            throw;
         }
     }
 
