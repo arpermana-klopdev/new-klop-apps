@@ -20,10 +20,14 @@ The audited `main` baseline is commit
 
 The baseline is a .NET 10 Clean Architecture service using MVC controllers,
 attribute routing, and `MapControllers()`; it does not use Minimal APIs or
-`MapPath`. API-key authentication uses `X-API-Key`; database-backed
-authorization denies unmapped permissions by default. Existing integration
-tests cover 401, 403, credential-store 503, protected Development OpenAPI,
-safe metadata, and API-key behavior. See
+`MapPath`. API-key authentication uses `X-API-Key`; the seeded
+`KLOP_PLATFORM_APP` service account has type `APPLICATION`. Authorization is
+database-backed and denies unmapped permissions by default. The service key
+identifies that account, not a tenant or end user. See the pinned
+[authentication design](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/docs/AUTHENTICATION_DESIGN.md)
+and [authorization matrix](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/docs/AUTHORIZATION_MATRIX.md).
+Existing integration tests cover 401, 403, credential-store 503, protected
+Development OpenAPI, safe metadata, and API-key behavior. See
 [authentication tests](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/tests/KLOP.Core.IntegrationTests/ApiAuthenticationIntegrationTests.cs)
 and [authorization tests](https://github.com/arpermana-klopdev/new-klop-apps/blob/f969b17aa6179b84d43abb650eff5712aa8316c1/klop-core-api/tests/KLOP.Core.UnitTests/AuthorizationAndArchitectureTests.cs).
 
