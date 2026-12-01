@@ -1,13 +1,22 @@
 using System.Security.Cryptography;
-using KLOP.Platform.Api;
-using KLOP.Platform.Api.Endpoints;
-using KLOP.Platform.Application;
-using KLOP.Platform.Infrastructure;
+using System.Text.Json;
 using FluentValidation;
+using KLOP.Platform.Api;
+using KLOP.Platform.Api.Bootstrap;
+using KLOP.Platform.Api.Controllers;
+using KLOP.Platform.Api.Endpoints.Authentication;
+using KLOP.Platform.Api.Endpoints.Notifications;
+using KLOP.Platform.Application;
+using KLOP.Platform.Domain;
+using KLOP.Platform.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -18,307 +27,260 @@ namespace KLOP.Platform.UnitTests;
 
 public sealed class ApiRouteContractTests
 {
+    private static readonly string[] ExpectedRoutes =
+    [
+        "GET /health/live",
+        "ALL /health/ready",
+        "GET /.well-known/jwks.json",
+        "GET /api/v1/master/organization-types",
+        "GET /api/v1/master/tenant-types",
+        "GET /api/v1/public/legal/terms/current",
+        "GET /api/v1/public/legal/terms/{documentVersionId:guid}/file",
+        "GET /api/v1/platform/legal-documents/permissions",
+        "GET /api/v1/platform/legal-documents/",
+        "POST /api/v1/platform/legal-documents/",
+        "GET /api/v1/platform/legal-documents/{legalDocumentId:guid}",
+        "PUT /api/v1/platform/legal-documents/versions/{documentVersionId:guid}",
+        "GET /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/preview",
+        "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/submit-for-approval",
+        "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/approve",
+        "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/publish",
+        "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/archive",
+        "GET /api/v1/platform/configurations/permissions",
+        "GET /api/v1/platform/configurations/catalog",
+        "GET /api/v1/platform/configurations/requests",
+        "GET /api/v1/platform/configurations/approvals",
+        "GET /api/v1/platform/configurations/history",
+        "POST /api/v1/platform/configurations/requests",
+        "PUT /api/v1/platform/configurations/requests/{requestId:guid}",
+        "POST /api/v1/platform/configurations/requests/{requestId:guid}/submit",
+        "POST /api/v1/platform/configurations/requests/{requestId:guid}/approval",
+        "POST /api/v1/platform/configurations/requests/{requestId:guid}/cancel",
+        "POST /api/v1/platform/configurations/requests/{requestId:guid}/apply",
+        "POST /api/v1/auth/register",
+        "GET /api/v1/auth/registration-policy",
+        "POST /api/v1/auth/resend-verification",
+        "POST /api/v1/auth/verify-email",
+        "POST /api/v1/auth/login",
+        "POST /api/v1/auth/refresh",
+        "POST /api/v1/auth/logout",
+        "GET /api/v1/auth/me",
+        "GET /api/v1/onboarding/me",
+        "PUT /api/v1/onboarding/personal/draft",
+        "PUT /api/v1/onboarding/organization/draft",
+        "GET /api/v1/onboarding/organization/requirements",
+        "POST /api/v1/onboarding/submit",
+        "GET /api/v1/onboarding/{applicationId:long}",
+        "GET /api/v1/platform/registrations/summary",
+        "GET /api/v1/platform/registrations/permissions",
+        "GET /api/v1/platform/registrations/",
+        "GET /api/v1/platform/registrations/{registrationApplicationId:long}",
+        "GET /api/v1/platform/registrations/{registrationApplicationId:long}/timeline",
+        "GET /api/v1/platform/role-permissions/access",
+        "GET /api/v1/platform/role-permissions/matrix",
+        "GET /api/v1/platform/role-permissions/history",
+        "POST /api/v1/platform/role-permissions/changes/validate",
+        "POST /api/v1/platform/role-permissions/changes",
+        "GET /api/v1/platform/notifications/permissions",
+        "GET /api/v1/platform/notifications/templates",
+        "POST /api/v1/platform/notifications/templates",
+        "GET /api/v1/platform/notifications/templates/{templateId:guid}",
+        "PUT /api/v1/platform/notifications/versions/{versionId:guid}",
+        "POST /api/v1/platform/notifications/versions/{versionId:guid}/preview",
+        "POST /api/v1/platform/notifications/versions/{versionId:guid}/submit",
+        "POST /api/v1/platform/notifications/versions/{versionId:guid}/approval",
+        "POST /api/v1/platform/notifications/versions/{versionId:guid}/activate",
+        "POST /api/v1/platform/notifications/versions/{versionId:guid}/archive",
+        "GET /api/v1/platform/notifications/channels",
+        "GET /api/v1/platform/notifications/history",
+        "GET /api/v1/platform/notifications/settings/readiness",
+        "GET /api/v1/tenants/mine",
+        "GET /api/v1/tenants/{tenantId:long}/permissions",
+        "POST /api/v1/tenants/",
+        "POST /api/v1/tenants/{tenantId:long}/invitations",
+        "POST /api/v1/tenants/memberships/{membershipId:long}/accept",
+        "DELETE /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}",
+        "POST /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles",
+        "DELETE /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles/{roleCode}"
+    ];
+
     [Fact]
-    public async Task PlatformLegalDocumentRoutesAreOmittedUnlessExplicitlyEnabled()
+    public async Task ControllerRoutesMatchTheMachineReadableRouteAndSecurityBaseline()
     {
-        var builder = WebApplication.CreateBuilder();
-        builder.Services.AddHealthChecks();
-        builder.Services.AddAuthorization();
-        builder.Services.AddSingleton(new KeyMaterial(RSA.Create(3072), "route-contract-test"));
-        builder.Services.AddSingleton<IPlatformRepository>(_ => throw new InvalidOperationException());
-        builder.Services.AddSingleton<IPlatformRuntimeSettings>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<AuthenticationService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<TenantManagementService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<TenantPermissionDiscoveryService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<LegalTermsService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<LegalDocumentsService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<OnboardingService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<PlatformRegistrationPermissionService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<PlatformRegistrationService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<RolePermissionMatrixService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<NotificationManagementService>(_ => throw new InvalidOperationException());
-        await using var app = builder.Build();
-        app.MapPlatformEndpoints(TestSettings());
+        await using var app = BuildControllerApp(platformLegalDocumentAdministrationEnabled: true);
+        var endpoints = GetEndpoints(app);
 
-        var routes = ((IEndpointRouteBuilder)app).DataSources
-            .SelectMany(dataSource => dataSource.Endpoints)
-            .OfType<RouteEndpoint>()
-            .Select(GetRoute)
-            .ToArray();
+        Assert.Equal(ExpectedRoutes.Select(NormalizeEndpointKey).Order(StringComparer.Ordinal),
+            endpoints.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(73, endpoints.Count);
 
-        Assert.DoesNotContain(routes, route =>
-            route.Contains("/platform/legal-documents", StringComparison.Ordinal));
-    }
+        var anonymousRoutes = ExpectedRoutes.Where(route =>
+            route.StartsWith("GET /health/", StringComparison.Ordinal) ||
+            route == "ALL /health/ready" ||
+            route == "GET /.well-known/jwks.json" ||
+            route.StartsWith("GET /api/v1/master/", StringComparison.Ordinal) ||
+            route.StartsWith("GET /api/v1/public/legal/terms/", StringComparison.Ordinal) ||
+            route == "GET /api/v1/public/legal/terms/current" ||
+            route == "GET /api/v1/auth/registration-policy" ||
+            route.StartsWith("POST /api/v1/auth/", StringComparison.Ordinal) &&
+            !route.EndsWith("/logout", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
 
-    [Fact]
-    public async Task EndpointModulesPreserveRouteMethodsAndSecurityMetadata()
-    {
-        var builder = WebApplication.CreateBuilder();
-        builder.Configuration["PlatformLegalDocuments:AdministrationEnabled"] = "true";
-        builder.Services.AddHealthChecks();
-        builder.Services.AddAuthorization();
-        builder.Services.AddSingleton(new KeyMaterial(RSA.Create(3072), "route-contract-test"));
-        builder.Services.AddSingleton<IPlatformRepository>(_ => throw new InvalidOperationException());
-        builder.Services.AddSingleton<IPlatformRuntimeSettings>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<AuthenticationService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<TenantManagementService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<TenantPermissionDiscoveryService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<LegalTermsService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<LegalDocumentsService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<OnboardingService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<PlatformRegistrationPermissionService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<PlatformRegistrationService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<RolePermissionMatrixService>(_ => throw new InvalidOperationException());
-        builder.Services.AddScoped<NotificationManagementService>(_ => throw new InvalidOperationException());
-        await using var app = builder.Build();
-        app.MapPlatformEndpoints(TestSettings());
+        foreach (var route in ExpectedRoutes)
+        {
+            var metadata = GetEndpoint(endpoints, route).Metadata;
+            if (anonymousRoutes.Contains(route))
+            {
+                Assert.NotEmpty(metadata.GetOrderedMetadata<IAllowAnonymous>());
+                Assert.Empty(metadata.GetOrderedMetadata<IAuthorizeData>());
+            }
+            else
+            {
+                Assert.True(metadata.GetOrderedMetadata<IAuthorizeData>().Any(),
+                    $"Expected authorization metadata on {route}.");
+                Assert.Empty(metadata.GetOrderedMetadata<IAllowAnonymous>());
+            }
+        }
 
-        var endpoints = ((IEndpointRouteBuilder)app).DataSources
-            .SelectMany(dataSource => dataSource.Endpoints)
-            .OfType<RouteEndpoint>()
-            .ToDictionary(
-                endpoint => $"{endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.SingleOrDefault() ?? "ALL"} {GetRoute(endpoint)}",
-                endpoint => endpoint,
-                StringComparer.Ordinal);
+        foreach (var route in ExpectedRoutes.Where(route => route.Contains("/auth/", StringComparison.Ordinal)))
+            Assert.NotNull(GetEndpoint(endpoints, route).Metadata.GetMetadata<IEndpointSummaryMetadata>());
 
-        string[] expectedRoutes =
-        [
-            "GET /health/live",
-            "ALL /health/ready",
-            "GET /.well-known/jwks.json",
-            "GET /api/v1/master/organization-types",
-            "GET /api/v1/master/tenant-types",
-            "GET /api/v1/public/legal/terms/current",
-            "GET /api/v1/public/legal/terms/{documentVersionId:guid}/file",
-            "GET /api/v1/platform/legal-documents/permissions",
-            "GET /api/v1/platform/legal-documents/",
-            "POST /api/v1/platform/legal-documents/",
-            "GET /api/v1/platform/legal-documents/{legalDocumentId:guid}",
-            "PUT /api/v1/platform/legal-documents/versions/{documentVersionId:guid}",
-            "GET /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/preview",
-            "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/submit-for-approval",
-            "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/approve",
-            "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/publish",
-            "POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/archive",
-            "GET /api/v1/platform/configurations/permissions",
-            "GET /api/v1/platform/configurations/catalog",
-            "GET /api/v1/platform/configurations/requests",
-            "GET /api/v1/platform/configurations/approvals",
-            "GET /api/v1/platform/configurations/history",
-            "POST /api/v1/platform/configurations/requests",
-            "PUT /api/v1/platform/configurations/requests/{requestId:guid}",
-            "POST /api/v1/platform/configurations/requests/{requestId:guid}/submit",
-            "POST /api/v1/platform/configurations/requests/{requestId:guid}/approval",
-            "POST /api/v1/platform/configurations/requests/{requestId:guid}/cancel",
-            "POST /api/v1/platform/configurations/requests/{requestId:guid}/apply",
-            "POST /api/v1/auth/register",
+        var expectedPermissions = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["GET /api/v1/platform/legal-documents/"] = [PlatformLegalDocumentPermissions.Read],
+            ["GET /api/v1/platform/legal-documents/{legalDocumentId:guid}"] = [PlatformLegalDocumentPermissions.Read],
+            ["POST /api/v1/platform/legal-documents/"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.DraftCreate],
+            ["PUT /api/v1/platform/legal-documents/versions/{documentVersionId:guid}"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.DraftEdit],
+            ["GET /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/preview"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.DraftPreview],
+            ["POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/submit-for-approval"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.Submit],
+            ["POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/approve"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.Approve],
+            ["POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/publish"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.Publish],
+            ["POST /api/v1/platform/legal-documents/versions/{documentVersionId:guid}/archive"] =
+                [PlatformLegalDocumentPermissions.Read, PlatformLegalDocumentPermissions.Archive],
+            ["GET /api/v1/platform/registrations/summary"] = [PlatformRegistrationPermissions.Read],
+            ["GET /api/v1/platform/registrations/"] = [PlatformRegistrationPermissions.Read],
+            ["GET /api/v1/platform/registrations/{registrationApplicationId:long}"] =
+                [PlatformRegistrationPermissions.Read],
+            ["GET /api/v1/platform/registrations/{registrationApplicationId:long}/timeline"] =
+                [PlatformRegistrationPermissions.Read],
+            ["GET /api/v1/platform/role-permissions/matrix"] = [RolePermissionMatrixPermissions.Read],
+            ["GET /api/v1/platform/role-permissions/history"] = [RolePermissionMatrixPermissions.Read],
+            ["POST /api/v1/platform/role-permissions/changes/validate"] =
+                [RolePermissionMatrixPermissions.Update],
+            ["POST /api/v1/platform/role-permissions/changes"] = [RolePermissionMatrixPermissions.Update],
+            ["GET /api/v1/platform/notifications/templates"] = [NotificationPermissions.Read],
+            ["POST /api/v1/platform/notifications/templates"] = [NotificationPermissions.DraftCreate],
+            ["GET /api/v1/platform/notifications/templates/{templateId:guid}"] = [NotificationPermissions.Read],
+            ["PUT /api/v1/platform/notifications/versions/{versionId:guid}"] = [NotificationPermissions.DraftEdit],
+            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/preview"] = [NotificationPermissions.Preview],
+            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/submit"] = [NotificationPermissions.Submit],
+            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/approval"] = [NotificationPermissions.Approve],
+            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/activate"] = [NotificationPermissions.Activate],
+            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/archive"] = [NotificationPermissions.Archive],
+            ["GET /api/v1/platform/notifications/channels"] = [NotificationPermissions.Read],
+            ["GET /api/v1/platform/notifications/history"] = [NotificationPermissions.History],
+            ["GET /api/v1/platform/notifications/settings/readiness"] = [NotificationPermissions.SettingsRead],
+            ["GET /api/v1/platform/configurations/catalog"] = [SystemConfigurationPermissions.Read],
+            ["GET /api/v1/platform/configurations/requests"] = [SystemConfigurationPermissions.Read],
+            ["GET /api/v1/platform/configurations/approvals"] = [SystemConfigurationPermissions.Approve],
+            ["GET /api/v1/platform/configurations/history"] = [SystemConfigurationPermissions.History],
+            ["POST /api/v1/platform/configurations/requests"] = [SystemConfigurationPermissions.RequestCreate],
+            ["PUT /api/v1/platform/configurations/requests/{requestId:guid}"] =
+                [SystemConfigurationPermissions.RequestEdit],
+            ["POST /api/v1/platform/configurations/requests/{requestId:guid}/submit"] =
+                [SystemConfigurationPermissions.Submit],
+            ["POST /api/v1/platform/configurations/requests/{requestId:guid}/approval"] =
+                [SystemConfigurationPermissions.Approve],
+            ["POST /api/v1/platform/configurations/requests/{requestId:guid}/cancel"] =
+                [SystemConfigurationPermissions.Cancel],
+            ["POST /api/v1/platform/configurations/requests/{requestId:guid}/apply"] =
+                [SystemConfigurationPermissions.Apply]
+        };
+
+        foreach (var (route, expected) in expectedPermissions)
+        {
+            var actual = GetEndpoint(endpoints, route).Metadata.GetOrderedMetadata<PlatformPermissionAttribute>()
+                .Select(attribute => attribute.PermissionCode)
+                .ToArray();
+            Assert.Equal(expected, actual);
+        }
+
+        var provider = app.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        foreach (var permissionCode in expectedPermissions.Values.SelectMany(codes => codes).Distinct())
+        {
+            var policy = await provider.GetPolicyAsync(PlatformPermissionPolicyProvider.GetPolicyName(permissionCode));
+            Assert.NotNull(policy);
+            Assert.Contains(policy.Requirements.OfType<PlatformPermissionRequirement>(),
+                requirement => requirement.PermissionCode == permissionCode);
+        }
+
+        var rateLimitedRoutes = new[]
+        {
             "GET /api/v1/auth/registration-policy",
+            "POST /api/v1/auth/register",
             "POST /api/v1/auth/resend-verification",
             "POST /api/v1/auth/verify-email",
             "POST /api/v1/auth/login",
-            "POST /api/v1/auth/refresh",
-            "POST /api/v1/auth/logout",
-            "GET /api/v1/auth/me",
-            "GET /api/v1/onboarding/me",
-            "PUT /api/v1/onboarding/personal/draft",
-            "PUT /api/v1/onboarding/organization/draft",
-            "GET /api/v1/onboarding/organization/requirements",
-            "POST /api/v1/onboarding/submit",
-            "GET /api/v1/onboarding/{applicationId:long}",
-            "GET /api/v1/platform/registrations/summary",
-            "GET /api/v1/platform/registrations/permissions",
-            "GET /api/v1/platform/registrations/",
-            "GET /api/v1/platform/registrations/{registrationApplicationId:long}",
-            "GET /api/v1/platform/registrations/{registrationApplicationId:long}/timeline",
-            "GET /api/v1/platform/role-permissions/access",
-            "GET /api/v1/platform/role-permissions/matrix",
-            "GET /api/v1/platform/role-permissions/history",
-            "POST /api/v1/platform/role-permissions/changes/validate",
-            "POST /api/v1/platform/role-permissions/changes",
-            "GET /api/v1/platform/notifications/permissions",
-            "GET /api/v1/platform/notifications/templates",
-            "POST /api/v1/platform/notifications/templates",
-            "GET /api/v1/platform/notifications/templates/{templateId:guid}",
-            "PUT /api/v1/platform/notifications/versions/{versionId:guid}",
-            "POST /api/v1/platform/notifications/versions/{versionId:guid}/preview",
-            "POST /api/v1/platform/notifications/versions/{versionId:guid}/submit",
-            "POST /api/v1/platform/notifications/versions/{versionId:guid}/approval",
-            "POST /api/v1/platform/notifications/versions/{versionId:guid}/activate",
-            "POST /api/v1/platform/notifications/versions/{versionId:guid}/archive",
-            "GET /api/v1/platform/notifications/channels",
-            "GET /api/v1/platform/notifications/history",
-            "GET /api/v1/platform/notifications/settings/readiness",
-            "GET /api/v1/tenants/mine",
-            "GET /api/v1/tenants/{tenantId:long}/permissions",
-            "POST /api/v1/tenants/",
-            "POST /api/v1/tenants/{tenantId:long}/invitations",
-            "POST /api/v1/tenants/memberships/{membershipId:long}/accept",
-            "DELETE /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}",
-            "POST /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles",
-            "DELETE /api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles/{roleCode}"
-        ];
-
-        Assert.Equal(expectedRoutes.Order(StringComparer.Ordinal), endpoints.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(73, endpoints.Count);
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/auth/", StringComparison.Ordinal)))
-        {
-            var endpoint = endpoints[route];
-            Assert.NotNull(endpoint.Metadata.GetMetadata<IEndpointSummaryMetadata>());
-        }
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/tenants/", StringComparison.Ordinal)))
-            Assert.NotEmpty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/onboarding/", StringComparison.Ordinal)))
-            Assert.NotEmpty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/platform/legal-documents", StringComparison.Ordinal)))
-            Assert.NotEmpty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/platform/configurations", StringComparison.Ordinal)))
-            Assert.NotEmpty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-
-        foreach (var route in expectedRoutes.Where(route =>
-                     route.Contains("/platform/registrations", StringComparison.Ordinal) &&
-                     !route.EndsWith("/permissions", StringComparison.Ordinal)))
-        {
-            Assert.NotEmpty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-            var permissionPolicy = endpoints[route].Metadata.GetMetadata<AuthorizationPolicy>();
-            Assert.NotNull(permissionPolicy);
-            Assert.Contains(permissionPolicy.Requirements.OfType<PlatformPermissionRequirement>(),
-                requirement => requirement.PermissionCode == PlatformRegistrationPermissions.Read);
-        }
-        var registrationPermissionsRoute = endpoints["GET /api/v1/platform/registrations/permissions"];
-        Assert.NotEmpty(registrationPermissionsRoute.Metadata.GetOrderedMetadata<IAuthorizeData>());
-        Assert.Null(registrationPermissionsRoute.Metadata.GetMetadata<AuthorizationPolicy>());
-
-        foreach (var route in new[]
-                 {
-                     "GET /api/v1/platform/role-permissions/matrix",
-                     "GET /api/v1/platform/role-permissions/history"
-                 })
-        {
-            var policy = endpoints[route].Metadata.GetMetadata<AuthorizationPolicy>();
-            Assert.NotNull(policy);
-            Assert.Contains(policy.Requirements.OfType<PlatformPermissionRequirement>(),
-                requirement => requirement.PermissionCode == RolePermissionMatrixPermissions.Read);
-        }
-
-        foreach (var route in new[]
-                 {
-                     "POST /api/v1/platform/role-permissions/changes/validate",
-                     "POST /api/v1/platform/role-permissions/changes"
-                 })
-        {
-            var policy = endpoints[route].Metadata.GetMetadata<AuthorizationPolicy>();
-            Assert.NotNull(policy);
-            Assert.Contains(policy.Requirements.OfType<PlatformPermissionRequirement>(),
-                requirement => requirement.PermissionCode == RolePermissionMatrixPermissions.Update);
-        }
-        Assert.Null(endpoints["GET /api/v1/platform/role-permissions/access"]
-            .Metadata.GetMetadata<AuthorizationPolicy>());
-
-        var notificationPermissionRoutes = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["GET /api/v1/platform/notifications/templates"] = NotificationPermissions.Read,
-            ["POST /api/v1/platform/notifications/templates"] = NotificationPermissions.DraftCreate,
-            ["GET /api/v1/platform/notifications/templates/{templateId:guid}"] = NotificationPermissions.Read,
-            ["PUT /api/v1/platform/notifications/versions/{versionId:guid}"] = NotificationPermissions.DraftEdit,
-            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/preview"] = NotificationPermissions.Preview,
-            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/submit"] = NotificationPermissions.Submit,
-            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/approval"] = NotificationPermissions.Approve,
-            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/activate"] = NotificationPermissions.Activate,
-            ["POST /api/v1/platform/notifications/versions/{versionId:guid}/archive"] = NotificationPermissions.Archive,
-            ["GET /api/v1/platform/notifications/channels"] = NotificationPermissions.Read,
-            ["GET /api/v1/platform/notifications/history"] = NotificationPermissions.History,
-            ["GET /api/v1/platform/notifications/settings/readiness"] = NotificationPermissions.SettingsRead
+            "POST /api/v1/auth/refresh"
         };
-        foreach (var (route, permission) in notificationPermissionRoutes)
-        {
-            var policy = endpoints[route].Metadata.GetMetadata<AuthorizationPolicy>();
-            Assert.NotNull(policy);
-            Assert.Contains(policy.Requirements.OfType<PlatformPermissionRequirement>(),
-                requirement => requirement.PermissionCode == permission);
-        }
-        var notificationPermissionsRoute = endpoints["GET /api/v1/platform/notifications/permissions"];
-        Assert.NotEmpty(notificationPermissionsRoute.Metadata.GetOrderedMetadata<IAuthorizeData>());
-        Assert.Null(notificationPermissionsRoute.Metadata.GetMetadata<AuthorizationPolicy>());
-
-        foreach (var route in expectedRoutes.Where(route => route.Contains("/public/legal/terms", StringComparison.Ordinal)))
-            Assert.Empty(endpoints[route].Metadata.GetOrderedMetadata<IAuthorizeData>());
-
-        foreach (var route in expectedRoutes.Where(route => route.EndsWith("/register", StringComparison.Ordinal) ||
-                     route.EndsWith("/resend-verification", StringComparison.Ordinal) ||
-                     route.EndsWith("/verify-email", StringComparison.Ordinal) ||
-                     route.EndsWith("/login", StringComparison.Ordinal) ||
-                     route.EndsWith("/refresh", StringComparison.Ordinal)))
-        {
-            Assert.Contains(endpoints[route].Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>(),
+        foreach (var route in rateLimitedRoutes)
+            Assert.Contains(GetEndpoint(endpoints, route).Metadata.GetOrderedMetadata<EnableRateLimitingAttribute>(),
                 metadata => metadata.PolicyName == "auth");
-        }
 
-        Assert.NotEmpty(endpoints["POST /api/v1/auth/logout"].Metadata.GetOrderedMetadata<IAuthorizeData>());
-        Assert.NotEmpty(endpoints["GET /api/v1/auth/me"].Metadata.GetOrderedMetadata<IAuthorizeData>());
+        var upload = GetEndpoint(endpoints, "POST /api/v1/platform/legal-documents/");
+        Assert.Equal(52_690_432,
+            upload.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize);
+        Assert.Equal(typeof(IFormCollection), upload.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType);
+        Assert.Equal(["multipart/form-data"], upload.Metadata.GetMetadata<IAcceptsMetadata>()?.ContentTypes);
 
-        var loginResponses = endpoints["POST /api/v1/auth/login"].Metadata
-            .GetOrderedMetadata<IProducesResponseTypeMetadata>()
+        var loginResponses = GetEndpoint(endpoints, "POST /api/v1/auth/login").Metadata
+            .GetOrderedMetadata<ProducesResponseTypeAttribute>()
             .Select(metadata => metadata.StatusCode);
         Assert.Contains(StatusCodes.Status401Unauthorized, loginResponses);
         Assert.Contains(StatusCodes.Status429TooManyRequests, loginResponses);
 
-        var registrationResponses = endpoints["POST /api/v1/auth/register"].Metadata
-            .GetOrderedMetadata<IProducesResponseTypeMetadata>()
+        var registration = GetEndpoint(endpoints, "POST /api/v1/auth/register");
+        var registrationResponses = registration.Metadata.GetOrderedMetadata<ProducesResponseTypeAttribute>()
             .Select(metadata => metadata.StatusCode);
         Assert.Contains(StatusCodes.Status202Accepted, registrationResponses);
         Assert.Contains(StatusCodes.Status400BadRequest, registrationResponses);
         Assert.Contains(StatusCodes.Status429TooManyRequests, registrationResponses);
-        Assert.Empty(endpoints["POST /api/v1/auth/register"].Metadata.GetOrderedMetadata<IAuthorizeData>());
         Assert.Equal(typeof(TermsRequiredRegistrationRequest),
-            endpoints["POST /api/v1/auth/register"].Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType);
+            registration.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType);
     }
 
     [Fact]
-    public async Task RegistrationEndpointUsesTheDevelopmentContractOnlyWhenBypassIsEnabled()
+    public async Task PlatformLegalDocumentRoutesAreOmittedUnlessExplicitlyEnabled()
     {
-        foreach (var bypassEnabled in new[] { false, true })
-        {
-            var builder = WebApplication.CreateBuilder();
-            builder.Services.AddHealthChecks();
-            builder.Services.AddAuthorization();
-            builder.Services.AddSingleton(new KeyMaterial(RSA.Create(3072), "route-contract-test"));
-            builder.Services.AddSingleton<IPlatformRepository>(_ => throw new InvalidOperationException());
-            builder.Services.AddSingleton<IPlatformRuntimeSettings>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<AuthenticationService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<TenantManagementService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<TenantPermissionDiscoveryService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<LegalTermsService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<LegalDocumentsService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<OnboardingService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<PlatformRegistrationPermissionService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<PlatformRegistrationService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<RolePermissionMatrixService>(_ => throw new InvalidOperationException());
-            builder.Services.AddScoped<NotificationManagementService>(_ => throw new InvalidOperationException());
-            await using var app = builder.Build();
-            app.MapPlatformEndpoints(TestSettings(bypassEnabled));
+        await using var app = BuildControllerApp(platformLegalDocumentAdministrationEnabled: false);
+        Assert.DoesNotContain(GetEndpoints(app).Keys,
+            route => route.Contains("/platform/legal-documents", StringComparison.Ordinal));
+    }
 
-            var endpoint = ((IEndpointRouteBuilder)app).DataSources
-                .SelectMany(dataSource => dataSource.Endpoints)
-                .OfType<RouteEndpoint>()
-                .Single(route => GetRoute(route) == "/api/v1/auth/register");
-            var expectedRequestType = bypassEnabled
-                ? typeof(DirectRegistrationRequest)
-                : typeof(TermsRequiredRegistrationRequest);
+    [Theory]
+    [InlineData(false, typeof(TermsRequiredRegistrationRequest))]
+    [InlineData(true, typeof(DirectRegistrationRequest))]
+    public async Task RegistrationActionUsesOnlyTheConfiguredRequestContract(
+        bool bypassEnabled,
+        Type expectedRequestType)
+    {
+        await using var app = BuildControllerApp(
+            platformLegalDocumentAdministrationEnabled: true,
+            developmentTermsBypassEnabled: bypassEnabled);
 
-            Assert.Equal(expectedRequestType, endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType);
-        }
+        var endpoint = GetEndpoint(GetEndpoints(app), "POST /api/v1/auth/register");
+        Assert.Equal(expectedRequestType, endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType);
     }
 
     [Fact]
-    public async Task RegistrationValidationErrorsMapToTheExistingProblemResponse()
+    public async Task FluentValidationErrorsKeepTheExistingProblemEnvelope()
     {
-        var settings = new RuntimeSettings("https://issuer.example", "klop-test", "https://app.example", 15, 30,
-            5, 12, 24, 30, 30, "smtp.example", 25, "no-reply@example.com", true, null, null, null);
+        var settings = TestSettings();
         using var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IValidator<RegistrationRequest>>(new RegistrationRequestValidator(settings))
@@ -326,21 +288,24 @@ public sealed class ApiRouteContractTests
         var httpContext = new DefaultHttpContext { RequestServices = services };
         httpContext.Request.Path = "/api/v1/auth/register";
         httpContext.Response.Body = new MemoryStream();
-        var filterContext = new TestInvocationContext(httpContext,
-            new RegistrationRequest("invalid-email", "", ""));
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+        var filterContext = new ActionExecutingContext(actionContext, [], new Dictionary<string, object?>
+        {
+            ["request"] = new RegistrationRequest("invalid-email", "", "")
+        }, new object());
         var nextCalled = false;
 
-        var result = Assert.IsAssignableFrom<IResult>(await new ValidationFilter().InvokeAsync(filterContext, _ =>
+        await new ValidationFilter().OnActionExecutionAsync(filterContext, () =>
         {
             nextCalled = true;
-            return ValueTask.FromResult<object?>(null);
-        }));
-        await result.ExecuteAsync(httpContext);
+            return Task.FromResult(new ActionExecutedContext(actionContext, [], new object()));
+        });
 
         Assert.False(nextCalled);
+        await Assert.IsType<ApiIResultActionResult>(filterContext.Result).ExecuteResultAsync(actionContext);
         Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
         httpContext.Response.Body.Position = 0;
-        using var response = await System.Text.Json.JsonDocument.ParseAsync(httpContext.Response.Body);
+        using var response = await JsonDocument.ParseAsync(httpContext.Response.Body);
         Assert.Equal("VALIDATION_FAILED", response.RootElement.GetProperty("title").GetString());
         var errors = response.RootElement.GetProperty("errors");
         Assert.True(errors.TryGetProperty(nameof(RegistrationRequest.Email), out _));
@@ -348,22 +313,105 @@ public sealed class ApiRouteContractTests
         Assert.True(errors.TryGetProperty(nameof(RegistrationRequest.Password), out _));
     }
 
-    private sealed class TestInvocationContext(HttpContext httpContext, params object?[] arguments)
-        : EndpointFilterInvocationContext
+    [Fact]
+    public async Task ModelBindingErrorsUseSafeValidationResponses()
     {
-        public override HttpContext HttpContext { get; } = httpContext;
-        public override IList<object?> Arguments { get; } = arguments;
-        public override T GetArgument<T>(int index) => (T)Arguments[index]!;
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Path = "/api/v1/auth/login";
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.RequestServices = new ServiceCollection()
+            .AddLogging()
+            .AddProblemDetails()
+            .BuildServiceProvider();
+        var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor(),
+            new Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary());
+        actionContext.ModelState.AddModelError("Password", "Submitted value was secret.");
+
+        var result = ValidationFilter.InvalidModelState(actionContext);
+        await result.ExecuteResultAsync(actionContext);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
+        httpContext.Response.Body.Position = 0;
+        using var response = await JsonDocument.ParseAsync(httpContext.Response.Body);
+        Assert.Equal("VALIDATION_FAILED", response.RootElement.GetProperty("title").GetString());
+        Assert.DoesNotContain("secret", response.RootElement.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string GetRoute(RouteEndpoint endpoint) => endpoint.RoutePattern.RawText ?? "/" +
-        string.Join("/", endpoint.RoutePattern.PathSegments.Select(segment => string.Concat(
-            segment.Parts.Select(part => part switch
+    private static WebApplication BuildControllerApp(
+        bool platformLegalDocumentAdministrationEnabled,
+        bool developmentTermsBypassEnabled = false)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddHealthChecks();
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<IAuthorizationPolicyProvider, PlatformPermissionPolicyProvider>();
+        builder.Services.AddSingleton(new KeyMaterial(RSA.Create(3072), "route-contract-test"));
+        builder.Services.AddSingleton<IPlatformRepository>(_ => throw new InvalidOperationException());
+        builder.Services.AddSingleton<IPlatformPermissionRepository>(_ => throw new InvalidOperationException());
+        builder.Services.AddSingleton<IPlatformRuntimeSettings>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<AuthenticationService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<TenantManagementService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<TenantPermissionDiscoveryService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<LegalTermsService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<LegalDocumentsService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<OnboardingService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<PlatformRegistrationPermissionService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<PlatformRegistrationService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<RolePermissionMatrixService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<NotificationManagementService>(_ => throw new InvalidOperationException());
+        builder.Services.AddScoped<SystemConfigurationService>(_ => throw new InvalidOperationException());
+        builder.Services.AddControllers(options =>
             {
-                RoutePatternLiteralPart literal => literal.Content,
-                RoutePatternParameterPart parameter => $"{{{parameter.Name}{string.Concat(parameter.ParameterPolicies.Select(policy => $":{policy.Content}"))}{(parameter.IsOptional ? "?" : "")}}}",
-                _ => throw new InvalidOperationException($"Unsupported route pattern part: {part.GetType().Name}.")
-            }))));
+                options.Conventions.Add(new PlatformApiControllerConvention(
+                    developmentTermsBypassEnabled, platformLegalDocumentAdministrationEnabled));
+            })
+            .AddApplicationPart(typeof(AuthenticationController).Assembly);
+        var app = builder.Build();
+        app.MapControllers().AddPlatformControllerMetadata();
+        return app;
+    }
+
+    private static Dictionary<string, RouteEndpoint> GetEndpoints(WebApplication app) =>
+        ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(dataSource => dataSource.Endpoints)
+            .OfType<RouteEndpoint>()
+            .ToDictionary(
+                endpoint =>
+                {
+                    var method = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.SingleOrDefault()
+                        ?? "ALL";
+                    return NormalizeEndpointKey($"{method} {GetRoute(endpoint)}");
+                },
+                endpoint => endpoint,
+                StringComparer.Ordinal);
+
+    private static RouteEndpoint GetEndpoint(
+        IReadOnlyDictionary<string, RouteEndpoint> endpoints,
+        string route) => endpoints[NormalizeEndpointKey(route)];
+
+    private static string NormalizeEndpointKey(string route)
+    {
+        var separator = route.IndexOf(' ');
+        var method = route[..separator];
+        var path = route[(separator + 1)..];
+        if (path.Length > 1)
+            path = path.TrimEnd('/');
+        return $"{method} {path}";
+    }
+
+    private static string GetRoute(RouteEndpoint endpoint)
+    {
+        var route = endpoint.RoutePattern.RawText ?? "/" +
+            string.Join("/", endpoint.RoutePattern.PathSegments.Select(segment => string.Concat(
+                segment.Parts.Select(part => part switch
+                {
+                    RoutePatternLiteralPart literal => literal.Content,
+                    RoutePatternParameterPart parameter =>
+                        $"{{{parameter.Name}{string.Concat(parameter.ParameterPolicies.Select(policy => $":{policy.Content}"))}{(parameter.IsOptional ? "?" : "")}}}",
+                    _ => throw new InvalidOperationException($"Unsupported route pattern part: {part.GetType().Name}.")
+                }))));
+        return route.StartsWith("/", StringComparison.Ordinal) ? route : $"/{route}";
+    }
 
     private static RuntimeSettings TestSettings(bool developmentTermsBypassEnabled = false) =>
         new("https://issuer.example", "klop-test", "https://app.example", 15, 30,

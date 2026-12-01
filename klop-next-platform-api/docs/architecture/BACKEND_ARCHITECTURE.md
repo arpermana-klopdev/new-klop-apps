@@ -2,7 +2,7 @@
 
 ## Solution overview
 
-KLOP Platform is a .NET 10 modular monolith with four production projects and two test projects. The API remains ASP.NET Core Minimal APIs. SQL Server remains authoritative for operational data and configuration; Infrastructure uses Dapper, `Microsoft.Data.SqlClient`, and stored procedures. This structure refactors existing code only; it does not change application workflows or the database contract.
+KLOP Platform is a .NET 10 modular monolith with four production projects and two test projects. The API uses thin ASP.NET Core MVC controllers as HTTP adapters; existing endpoint handlers retain business behavior. SQL Server remains authoritative for operational data and configuration; Infrastructure uses Dapper, `Microsoft.Data.SqlClient`, and stored procedures. The controller migration preserves application workflows and the database contract.
 
 ## Dependency graph
 
@@ -23,7 +23,7 @@ The API references Application, Domain, and Infrastructure explicitly. Infrastru
 
 ## Feature and module boundaries
 
-API routes are grouped in `Endpoints/Authentication`, `Endpoints/Tenants`, `Endpoints/MasterData`, and `Endpoints/System`. Startup concerns are in `Bootstrap`; response helpers, authorization, validation, health, security, and OpenAPI classes have responsibility-specific folders.
+HTTP route declarations are grouped in `Controllers/`; existing handler implementations remain under `Endpoints/` and are invoked by the controllers. Startup concerns are in `Bootstrap`; response helpers, authorization, validation, health, security, and OpenAPI classes have responsibility-specific folders.
 
 Application use cases and validators are grouped under `Features/Authentication` and `Features/Tenants`. Cross-feature ports are located under `Abstractions/Persistence`, `Configuration`, `Notifications`, and `Security`. Existing public CLR namespaces were retained for moved types to avoid gratuitous source compatibility changes.
 
@@ -36,7 +36,8 @@ src/
 ├── KLOP.Platform.Api/
 │   ├── Program.cs
 │   ├── Bootstrap/ (service, authentication, observability, request pipeline)
-│   ├── Endpoints/ (Authentication, Tenants, MasterData, System)
+│   ├── Controllers/ (feature HTTP adapters)
+│   ├── Endpoints/ (existing feature handlers)
 │   ├── Authorization/
 │   ├── Extensions/
 │   ├── Filters/
@@ -73,7 +74,7 @@ JWT issuer/audience/signature/lifetime validation, RS256, session checks, tenant
 
 ## Adding a feature
 
-1. Add HTTP contracts and thin endpoint mappings in the API feature folder; preserve route/version conventions and metadata.
+1. Add a thin controller action for the HTTP contract; preserve route/version conventions, filters, authorization, OpenAPI, and response metadata.
 2. Put use-case orchestration and validators in the matching Application `Features` folder.
 3. Add only required domain concepts under the corresponding Domain context; keep transport and persistence models simple unless an invariant warrants a domain type.
 4. Add an Application port only for a real external dependency. Implement it in Infrastructure and invoke database stored procedures rather than table DML.
@@ -81,7 +82,7 @@ JWT issuer/audience/signature/lifetime validation, RS256, session checks, tenant
 
 ## Naming and dependency rules
 
-- Use feature names in endpoint, service, validator, repository-part, and test filenames.
+- Use feature names in controller, handler, service, validator, repository-part, and test filenames.
 - Application and Domain must not reference Infrastructure, API, SQL Server, or ASP.NET HTTP types.
 - Infrastructure may implement Application ports and may depend on external persistence/security/notification libraries; it must not reference API.
 - API handlers adapt HTTP input/output and delegate business work to Application or an existing read port.

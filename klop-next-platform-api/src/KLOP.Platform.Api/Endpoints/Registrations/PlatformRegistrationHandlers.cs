@@ -4,6 +4,14 @@ using Microsoft.Data.SqlClient;
 
 namespace KLOP.Platform.Api.Endpoints.Registrations;
 
+public sealed record PlatformRegistrationListParameters(
+    string? RegistrationType,
+    string? Search,
+    string? EmailVerificationStatus,
+    string? ApplicationStatus,
+    int PageNumber = 1,
+    int PageSize = 20);
+
 public static class PlatformRegistrationHandlers
 {
     public static async Task<IResult> Permissions(HttpContext context,

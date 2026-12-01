@@ -6,6 +6,7 @@ using KLOP.Platform.Application;
 using KLOP.Platform.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace KLOP.Platform.Api.Bootstrap;
@@ -36,6 +37,7 @@ public static class ServiceRegistration
             options.AddDocumentTransformer<BearerSecurityDocumentTransformer>();
             options.AddDocumentTransformer<HealthReadinessDocumentTransformer>();
             options.AddOperationTransformer<BearerSecurityOperationTransformer>();
+            options.AddOperationTransformer<LegalDocumentUploadOperationTransformer>();
         });
         services.AddValidatorsFromAssemblyContaining<RegistrationRequestValidator>();
 
@@ -75,6 +77,20 @@ public static class ServiceRegistration
         RegistrationPolicyRules.ValidateRuntime(settings, environment.IsDevelopment());
         if (environment.IsProduction() && !settings.SmtpRequireTls)
             throw new InvalidOperationException("SMTP TLS must be enabled in Production.");
+
+        services.AddScoped<ValidationFilter>();
+        services.AddControllers(options =>
+            {
+                options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+                options.Filters.AddService<ValidationFilter>();
+                options.Conventions.Add(new PlatformApiControllerConvention(
+                    settings.DevelopmentTermsBypassEnabled,
+                    configuration.GetValue<bool>("PlatformLegalDocuments:AdministrationEnabled")));
+            })
+            .ConfigureApiBehaviorOptions(options =>
+            {
+                options.InvalidModelStateResponseFactory = ValidationFilter.InvalidModelState;
+            });
 
         services.AddCors(options => options.AddPolicy("spa", policy =>
             policy.WithOrigins(settings.AllowedOrigin)

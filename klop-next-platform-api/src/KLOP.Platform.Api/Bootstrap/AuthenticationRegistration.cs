@@ -1,6 +1,7 @@
 using KLOP.Platform.Api;
 using KLOP.Platform.Application;
 using KLOP.Platform.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Data.SqlClient;
 using Microsoft.IdentityModel.Tokens;
@@ -92,6 +93,7 @@ public static class AuthenticationRegistration
                 };
             });
         builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<IAuthorizationPolicyProvider, PlatformPermissionPolicyProvider>();
     }
 
     private static void LogAuthenticationEvent(HttpContext context, string resultCode)

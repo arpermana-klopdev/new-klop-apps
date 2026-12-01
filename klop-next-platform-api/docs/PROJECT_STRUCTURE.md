@@ -6,7 +6,8 @@ KLOP.Platform.sln
 │   ├── KLOP.Platform.Api/
 │   │   ├── Program.cs
 │   │   ├── Bootstrap/ (service, authentication, observability, request pipeline)
-│   │   ├── Endpoints/ (Authentication, Tenants, MasterData, System)
+│   │   ├── Controllers/ (feature HTTP adapters)
+│   │   ├── Endpoints/ (feature handlers)
 │   │   ├── Authorization/  Extensions/  Filters/  Health/  OpenApi/  Security/
 │   ├── KLOP.Platform.Application/
 │   │   ├── Abstractions/ (Configuration, Notifications, Persistence, Security)
@@ -24,4 +25,4 @@ KLOP.Platform.sln
 └── Dockerfile  CHANGELOG.md  VERSION_MANIFEST.json
 ```
 
-See [BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) for the full dependency graph and feature responsibilities, and [API_CONTRACT_VERIFICATION.md](api/API_CONTRACT_VERIFICATION.md) for the route inventory. Endpoint maps are feature modules, not composition-root code. New application behaviors should be implemented behind Application services and ports rather than embedding SQL or business rules in HTTP handlers.
+See [BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) for the full dependency graph and feature responsibilities, and [API_CONTRACT_VERIFICATION.md](api/API_CONTRACT_VERIFICATION.md) for the route inventory. Controllers are feature HTTP adapters; existing handlers remain outside the composition root. New application behaviors should be implemented behind Application services and ports rather than embedding SQL or business rules in HTTP handlers.

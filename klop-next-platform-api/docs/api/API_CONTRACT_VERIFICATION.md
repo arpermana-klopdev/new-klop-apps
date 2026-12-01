@@ -2,38 +2,26 @@
 
 ## Result summary
 
-- **Mapped route count:** 15 `/api/v1` operations and 3 infrastructure routes before; 15 and 3 after (18 total).
-- **Route/method verification:** PASS for the 18 mapped route patterns and methods represented by endpoint metadata. The readiness health-check route uses `MapHealthChecks` and carries no explicit HTTP-method metadata (`ALL`); this was already true before extraction and is preserved.
-- **Authorization/rate-limit metadata:** PASS by automated unit test. Tenant-group authorization, bearer-only `logout` and `me`, and the `auth` rate-limit policy on register, resend, verify, login, and refresh are retained.
-- **Endpoint summaries:** PASS for all auth operations in the route metadata test. Existing summaries/descriptions and `.Produces` annotations were copied with each route.
-- **OpenAPI operation generation:** PASS for the build-generated OpenAPI document: it contains 18 operations (15 `/api/v1` plus 3 system routes) and its SHA-256 exactly matches the pre-refactor recovery snapshot. Serving/fetching OpenAPI from a running API is NOT VERIFIED because startup loads SQL-backed runtime configuration; no database was accessed for this structural refactor. Existing OpenAPI security-transformer unit tests pass.
-- **Request/response compatibility:** Structural handlers and DTO declarations were retained; no request fields, response envelopes, status/error codes, cookie format/flags, or JSON serialization settings were intentionally changed. No live consumer E2E was run.
+- **Mapped route count:** 73 routes including `/api/v1`, health/readiness, and JWKS, when platform legal-document administration is enabled. The pre-migration method/template inventory is asserted in `ApiRouteContractTests`.
+- **Route/method verification:** PASS. The test compares every MVC endpoint to the expected method/template key. `/health/ready` intentionally has no HTTP method constraint and retains its all-method behavior.
+- **Authentication and authorization:** PASS at endpoint-metadata level. Public health, JWKS, master-data, public legal-terms, registration policy, and anonymous authentication routes remain anonymous; other routes require authorization. The refresh handler retains its cookie/origin checks.
+- **Platform permissions:** PASS. The contract test checks permission attributes and dynamic policy requirements for legal documents, registrations, role permissions, notifications, and system configuration. Tenant permission checks remain in their existing handlers.
+- **Rate limiting and request contracts:** PASS. The `auth` policy remains on registration policy and authentication routes; the registration action exposes only the configured request DTO. Legal-document upload retains its request-size/content-type metadata and multipart OpenAPI body schema.
+- **Validation:** PASS. Focused tests confirm FluentValidation and MVC model-binding failures retain the `VALIDATION_FAILED` envelope and do not echo submitted values.
+- **OpenAPI and live behavior:** The full API solution compiles. The upload and health-readiness OpenAPI transformers are registered, but runtime document generation and live HTTP checks were not run because Python is unavailable for the documented isolated SQLite API smoke test and no SQL-backed live API was started.
+- **Request/response and data safety:** Existing handlers and DTOs were retained; no SQL, schema, stored procedure, or Studio snapshot changes were made. No live consumer E2E was run.
 
-## Route inventory
+## Route groups and conditional routes
 
-| Method | Route | Authentication / policy |
-|---|---|---|
-| GET | `/api/v1/master/organization-types` | Public; validation filter inherited from API group |
-| POST | `/api/v1/auth/register` | Anonymous; `auth` rate limit |
-| POST | `/api/v1/auth/resend-verification` | Anonymous; `auth` rate limit |
-| POST | `/api/v1/auth/verify-email` | Anonymous; `auth` rate limit |
-| POST | `/api/v1/auth/login` | Anonymous; `auth` rate limit |
-| POST | `/api/v1/auth/refresh` | Refresh cookie + origin check; `auth` rate limit |
-| POST | `/api/v1/auth/logout` | Bearer authentication + active session |
-| GET | `/api/v1/auth/me` | Bearer authentication + active session |
-| GET | `/api/v1/tenants/mine` | Authorized tenant route group |
-| POST | `/api/v1/tenants/` | Authorized tenant route group |
-| POST | `/api/v1/tenants/{tenantId:long}/invitations` | Authorized tenant group + `tenant.members.invite` |
-| POST | `/api/v1/tenants/memberships/{membershipId:long}/accept` | Authorized tenant route group; stored procedure validates actor |
-| DELETE | `/api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}` | Authorized tenant group + `tenant.members.remove` |
-| POST | `/api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles` | Authorized tenant group + `tenant.roles.assign` |
-| DELETE | `/api/v1/tenants/{tenantId:long}/memberships/{membershipId:long}/roles/{roleCode}` | Authorized tenant group + `tenant.roles.assign` |
-| GET | `/health/live` | Anonymous |
-| ALL* | `/health/ready` | Anonymous; health-check middleware |
-| GET | `/.well-known/jwks.json` | Anonymous |
+The 73 exact method/template pairs are maintained in the `ExpectedRoutes` inventory in `ApiRouteContractTests`. It covers:
 
-\* `MapHealthChecks` has no explicit method constraint; its original mapping and framework behavior were left intact.
+- Health, readiness, and JWKS.
+- Master catalogs and public legal terms.
+- Authentication, registration policy, onboarding, and tenant operations.
+- Platform legal-document administration, system configuration, registrations, role permissions, and notifications.
+
+Platform legal-document administration is omitted unless its feature flag is enabled, removing its 10 routes. The selected `/api/v1/auth/register` action follows the configured Development terms-bypass setting while retaining the same route.
 
 ## Regression evidence
 
-`ApiRouteContractTests.EndpointModulesPreserveRouteMethodsAndSecurityMetadata` constructs the endpoint modules without starting the API or connecting to SQL Server. It checks all 18 route patterns, explicit methods, auth summaries, tenant authorization metadata, auth-rate-limit metadata, and auth-only authorization. `RefreshCookieTests` checks the existing refresh-cookie name/payload and `HttpOnly`, `Secure`, `SameSite=Strict`, and `Path=/` attributes. These tests do not establish end-to-end authentication or runtime-generated OpenAPI output.
+`ApiRouteContractTests` builds the MVC endpoint model without starting the API or connecting to SQL Server. Its focused run passes all six cases, covering all route keys, anonymous/protected metadata, dynamic permission policies, auth-rate-limit metadata, upload limits/content type, registration DTO selection, validation envelopes, and feature-gated routes. The complete unit suite has 175 passing tests and 13 SQLite fixture cleanup failures on Windows because `KlopPlatform.db` remains locked during fixture disposal; the same cleanup issue was present in the pre-change baseline.
