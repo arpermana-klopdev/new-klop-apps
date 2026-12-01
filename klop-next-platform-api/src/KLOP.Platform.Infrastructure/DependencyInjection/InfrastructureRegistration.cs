@@ -43,7 +43,10 @@ public static class InfrastructureRegistration
         IKeyVaultSecrets keyVaultSecrets,
         KeyMaterial keyMaterial)
     {
+        var registrationConnectionFactory = new SqliteRegistrationConnectionFactory(
+            connectionFactory, RuntimeDatabaseProvider.SQLite, isDevelopment: true);
         services.AddSingleton(connectionFactory);
+        services.AddSingleton(registrationConnectionFactory);
         services.AddSingleton(runtimeSettings);
         services.AddSingleton<IPlatformRuntimeSettings>(runtimeSettings);
         services.AddSingleton<IPasswordPolicy>(runtimeSettings);

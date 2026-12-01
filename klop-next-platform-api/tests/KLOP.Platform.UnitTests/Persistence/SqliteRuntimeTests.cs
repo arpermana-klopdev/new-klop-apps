@@ -59,7 +59,8 @@ public sealed class SqliteRuntimeTests
         var factory = fixture.CreateFactory();
         var reader = new SqliteRuntimeConfigurationReader(factory);
         var settings = await RuntimeSettings.Load(reader);
-        var repository = new SqliteReadOnlyRepository(factory, settings, reader);
+        var repository = new SqliteReadOnlyRepository(factory, settings, reader,
+            fixture.CreateRegistrationFactory());
 
         var organizationTypes = await repository.OrganizationTypes(CancellationToken.None);
         var tenantTypes = await repository.TenantTypes(CancellationToken.None);
@@ -87,7 +88,8 @@ public sealed class SqliteRuntimeTests
             new SqliteRuntimeConfigurationReader(factory));
 
         var settings = await RuntimeSettings.Load(reader);
-        var repository = new SqliteReadOnlyRepository(factory, settings, reader);
+        var repository = new SqliteReadOnlyRepository(factory, settings, reader,
+            fixture.CreateRegistrationFactory());
         await repository.CheckDatabase(CancellationToken.None);
         await repository.CheckDatabase(CancellationToken.None);
 
@@ -124,13 +126,15 @@ public sealed class SqliteRuntimeTests
         using var fixture = new RuntimeFixture();
         var repository = SqliteRepositoryProxy.Create<IPlatformRepository>(
             new SqliteReadOnlyRepository(fixture.CreateFactory(), fixture.Settings,
-                new SqliteRuntimeConfigurationReader(fixture.CreateFactory())));
+                new SqliteRuntimeConfigurationReader(fixture.CreateFactory()),
+                fixture.CreateRegistrationFactory()));
 
-        var exception = await Assert.ThrowsAsync<PlatformFeatureUnavailableException>(() =>
-            repository.Register("dev@example.invalid", "Development", "hash", [], "request",
-                Guid.NewGuid(), null, null, null, false, CancellationToken.None));
+        var exception = await Assert.ThrowsAsync<TenantRegistrationDisabledException>(() =>
+            repository.Register("dev@example.invalid", "Development", "hash", new byte[32], "request",
+                Guid.NewGuid(), RegistrationTypeCodes.Personal, Guid.NewGuid(), true, false,
+                CancellationToken.None));
 
-        Assert.Equal("This feature is not available with the selected database provider.", exception.Message);
+        Assert.Equal("Tenant registration is disabled.", exception.Message);
     }
 
     [Fact]
@@ -249,7 +253,8 @@ public sealed class SqliteRuntimeTests
 
     private sealed class RuntimeFixture : IDisposable
     {
-        private readonly string directory = Path.Combine(Path.GetTempPath(), $"klop-sqlite-{Guid.NewGuid():N}");
+        private readonly string directory = Path.Combine(
+            Path.GetTempPath(), $"klop-sqlite-{Guid.NewGuid():N}", "runtime");
 
         public RuntimeFixture(bool provisioned = true)
         {
@@ -296,6 +301,9 @@ public sealed class SqliteRuntimeTests
 
         public SqliteConnectionFactory CreateFactory() =>
             new(RuntimePath, SqliteConnectionFactory.ResolveStudioSourcePath());
+
+        public SqliteRegistrationConnectionFactory CreateRegistrationFactory() =>
+            new(CreateFactory(), RuntimeDatabaseProvider.SQLite, isDevelopment: true);
 
         public void Deactivate(string key)
         {

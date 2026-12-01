@@ -7,11 +7,15 @@ namespace KLOP.Platform.Infrastructure;
 public sealed class SqliteConnectionFactory
 {
     private const int RuntimeSchemaVersion = 120;
+    private const int RegistrationRuntimeSchemaVersion = 121;
     private const string StudioSourceSha256 =
         "c86aefcd447f569f6f4dd519f32aa2fae8f12cbba45d0d446a3fc726ab4140b2";
     private readonly string runtimePath;
     private readonly string studioSourcePath;
     private readonly string connectionString;
+
+    public string RuntimePath => runtimePath;
+    public string StudioSourcePath => studioSourcePath;
 
     public SqliteConnectionFactory(IConfiguration configuration)
         : this(ResolveRuntimePath(configuration), ResolveStudioSourcePath())
@@ -61,7 +65,9 @@ public sealed class SqliteConnectionFactory
                          'mst__TenantTypes'))
                 """;
             using var result = command.ExecuteReader();
-            if (!result.Read() || result.GetInt32(0) != RuntimeSchemaVersion || result.GetInt32(1) != 3)
+            if (!result.Read() ||
+                result.GetInt32(0) is not (RuntimeSchemaVersion or RegistrationRuntimeSchemaVersion) ||
+                result.GetInt32(1) != 3)
                 throw new InvalidOperationException();
             using var foreignKeys = connection.CreateCommand();
             foreignKeys.CommandText = "PRAGMA foreign_keys";

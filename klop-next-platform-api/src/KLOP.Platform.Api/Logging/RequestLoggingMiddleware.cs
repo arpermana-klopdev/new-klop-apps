@@ -118,6 +118,17 @@ public sealed class ApiExceptionHandlingMiddleware(
             await ApiHelpers.Error(context, StatusCodes.Status403Forbidden,
                 "REGISTRATION_DISABLED", "Tenant registration is disabled.").ExecuteAsync(context);
         }
+        catch (RegistrationConsentRequiredException)
+        {
+            await ApiHelpers.Error(context, StatusCodes.Status400BadRequest,
+                "REGISTRATION_CONSENT_REQUIRED", "Current Terms acceptance is required.").ExecuteAsync(context);
+        }
+        catch (TermsVersionOutdatedException)
+        {
+            await ApiHelpers.Error(context, StatusCodes.Status409Conflict,
+                "TERMS_VERSION_OUTDATED", "Current Terms changed; retrieve and accept the current version.")
+                .ExecuteAsync(context);
+        }
         catch (PlatformFeatureUnavailableException)
         {
             await ApiHelpers.Error(context, StatusCodes.Status503ServiceUnavailable,

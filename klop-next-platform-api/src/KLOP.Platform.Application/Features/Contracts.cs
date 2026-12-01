@@ -95,5 +95,7 @@ public record TenantCreateResult(long TenantId, long MembershipId);
 public record AuthenticatedSession(AccessResult Access, Guid SessionId, string RefreshToken, int RefreshDays);
 public record RequestMetadata(string RequestId, Guid CorrelationId);
 public sealed class DuplicateRegistrationException() : Exception("Registration already exists.");
+public sealed class TermsVersionOutdatedException() : Exception("Current Terms changed.");
+public sealed class RegistrationConsentRequiredException() : Exception("Current Terms acceptance is required.");
 public sealed class UnknownTenantTypeException() : Exception("Tenant type is unavailable.");
 public sealed class TenantRegistrationDisabledException() : Exception("Tenant registration is disabled.");
