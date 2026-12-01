@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS doc_DocumentVersions (
     Sha256 TEXT NOT NULL CHECK (
         length(Sha256) = 64 AND Sha256 NOT GLOB '*[^0-9a-f]*'
     ),
+    IdempotencyKey TEXT CHECK (
+        IdempotencyKey IS NULL OR length(IdempotencyKey) BETWEEN 1 AND 128
+    ),
+    RequestFingerprint TEXT CHECK (RequestFingerprint IS NULL OR (
+        length(RequestFingerprint) = 64 AND RequestFingerprint NOT GLOB '*[^0-9a-f]*'
+    )),
     ContentType TEXT NOT NULL CHECK (ContentType = 'application/pdf'),
     ContentLength INTEGER NOT NULL CHECK (ContentLength BETWEEN 1 AND 20971520),
     SanitizedFileName TEXT NOT NULL CHECK (length(SanitizedFileName) BETWEEN 1 AND 180),
@@ -56,7 +62,9 @@ CREATE TABLE IF NOT EXISTS doc_DocumentVersions (
     CreatedAtUtc TEXT NOT NULL,
     UNIQUE (TenantReference, DocumentVersionId),
     UNIQUE (TenantReference, DocumentId, VersionNumber),
+    UNIQUE (TenantReference, Sha256),
     UNIQUE (TenantReference, DocumentId, DocumentVersionId),
+    UNIQUE (TenantReference, DocumentId, CreatedByActorReference, IdempotencyKey),
     FOREIGN KEY (TenantReference, DocumentId)
         REFERENCES doc_Documents(TenantReference, DocumentId),
     FOREIGN KEY (TenantReference, DocumentId, PredecessorVersionId)
@@ -117,6 +125,7 @@ CREATE TABLE IF NOT EXISTS doc_DocumentUploadBatchItems (
     PrivateObjectReference TEXT,
     DocumentId TEXT,
     DocumentVersionId TEXT,
+    VersionNumber INTEGER CHECK (VersionNumber IS NULL OR VersionNumber > 0),
     StatusCode TEXT NOT NULL CHECK (StatusCode IN ('PENDING', 'STORED', 'DUPLICATE', 'FAILED')),
     ResultCode TEXT,
     UNIQUE (TenantReference, UploadBatchId, ItemNumber),
@@ -207,7 +216,8 @@ END;
 
 CREATE TABLE IF NOT EXISTS doc_DocumentAuditEvents (
     DocumentAuditEventId TEXT PRIMARY KEY,
-    TenantReference TEXT NOT NULL,
+    ScopeCode TEXT NOT NULL CHECK (ScopeCode IN ('PLATFORM', 'TENANT')),
+    TenantReference TEXT,
     ActorServiceAccountId TEXT NOT NULL REFERENCES iam_ServiceAccounts(ServiceAccountId),
     ActorReference TEXT NOT NULL,
     ActionCode TEXT NOT NULL,
@@ -216,13 +226,15 @@ CREATE TABLE IF NOT EXISTS doc_DocumentAuditEvents (
     Outcome TEXT NOT NULL CHECK (Outcome IN ('success', 'failure')),
     SafeMetadataJson TEXT CHECK (SafeMetadataJson IS NULL OR json_valid(SafeMetadataJson)),
     CorrelationId TEXT,
-    OccurredAtUtc TEXT NOT NULL
+    OccurredAtUtc TEXT NOT NULL,
+    CHECK ((ScopeCode = 'PLATFORM' AND TenantReference IS NULL)
+        OR (ScopeCode = 'TENANT' AND TenantReference IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS IX_doc_DocumentAuditEvents_Tenant_Occurred
-    ON doc_DocumentAuditEvents(TenantReference, OccurredAtUtc DESC);
+    ON doc_DocumentAuditEvents(ScopeCode, TenantReference, OccurredAtUtc DESC);
 CREATE INDEX IF NOT EXISTS IX_doc_DocumentAuditEvents_Tenant_Entity
-    ON doc_DocumentAuditEvents(TenantReference, EntityType, EntityIdentifier);
+    ON doc_DocumentAuditEvents(ScopeCode, TenantReference, EntityType, EntityIdentifier);
 
 CREATE TRIGGER IF NOT EXISTS TR_doc_DocumentAuditEvents_NoUpdate
 BEFORE UPDATE ON doc_DocumentAuditEvents

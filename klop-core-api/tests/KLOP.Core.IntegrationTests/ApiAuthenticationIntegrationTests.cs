@@ -131,6 +131,27 @@ public sealed class ApiAuthenticationIntegrationTests
     }
 
     [Fact]
+    public async Task DocumentRoutesRequirePermissionAndVerifiedPlatformTenantContext()
+    {
+        using var factory = new CoreApiFactory();
+        using var client = factory.CreateClient();
+        using var denied = await SendWithKeyAsync(
+            client,
+            "/api/v1/document-types",
+            CoreApiFactory.ReadOnlyKey);
+        using var missingIdentity = await SendWithKeyAsync(
+            client,
+            "/api/v1/document-types",
+            CoreApiFactory.DocumentReadKey);
+        var error = await missingIdentity.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, missingIdentity.StatusCode);
+        Assert.Contains("verified-platform-identity-required", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("tenantReference", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task HealthReadinessVersionAndSafeConfigurationMetadataRequireAuthentication()
     {
         using var factory = new CoreApiFactory();
@@ -228,6 +249,7 @@ public sealed class ApiAuthenticationIntegrationTests
         public const string AdminKey = "synthetic-admin-key";
         public const string ReadOnlyKey = "synthetic-read-only-key";
         public const string DatabaseUnavailableKey = "synthetic-database-unavailable-key";
+        public const string DocumentReadKey = "synthetic-document-read-key";
 
         private readonly string _databasePath = Path.Combine(
             Path.GetTempPath(),
@@ -304,6 +326,12 @@ public sealed class ApiAuthenticationIntegrationTests
                         "Synthetic Platform API",
                         "APPLICATION",
                         ["system.info.read"]),
+                    DocumentReadKey => new AuthenticatedServiceAccount(
+                        Guid.Parse("68c4fe11-49aa-4ba2-9000-000000000001"),
+                        "KLOP_PLATFORM_APP",
+                        "Synthetic Platform API",
+                        "APPLICATION",
+                        ["document.read"]),
                     _ => null
                 };
                 return Task.FromResult(account);
