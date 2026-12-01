@@ -1,0 +1,360 @@
+openapi: 3.1.1
+info:
+  title: KLOP CORE Invoice Document Jobs (Proposal)
+  version: 1.0.0
+  description: >-
+    Design-only service contract. These operations are not registered or
+    implemented. The Platform is the sole browser-facing gateway. Every
+    operation requires an API key and a verified Platform identity assertion;
+    tenant and actor values are never accepted from the request body.
+servers:
+  - url: /
+    description: Relative to the private Core service base URL.
+security:
+  - CoreServiceKey: []
+    PlatformIdentityAssertion: []
+paths:
+  /api/v1/document-jobs:
+    post:
+      operationId: createInvoiceDocumentJob
+      summary: Queue processing for an already registered private document
+      x-required-permission: document-job.create
+      description: >-
+        Creates only synthetic INVOICE jobs. The documentId is an opaque
+        server-issued ID, never a path or URL. Returns 202 only after the job,
+        initial transition, idempotency record, audit record, and outbox
+        message have committed durably. Tenant and actor scope come only from
+        verified Platform identity claims.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDocumentJobRequest"
+            example:
+              documentId: doc_01JGF3T8Q6N2Z9B5W1A4X7C0KP
+              documentType: INVOICE
+              processingProfile: invoice-mvp-v1
+      responses:
+        "202":
+          description: Job durably accepted; safe to poll the returned Location.
+          headers:
+            Location:
+              description: URI of the tenant-scoped job status resource.
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentJobAccepted"
+              example:
+                jobId: job_01JGF3V0K2CHM7P9X4W6B8N1QD
+                status: QUEUED
+                statusUrl: /api/v1/document-jobs/job_01JGF3V0K2CHM7P9X4W6B8N1QD
+                acceptedAt: "2026-12-01T17:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Idempotency key reused with a different request fingerprint.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/document-jobs/{jobId}:
+    get:
+      operationId: getInvoiceDocumentJob
+      summary: Read status for a job in the verified tenant
+      x-required-permission: document-job.read
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Status and safe, tenant-authorized output metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentJobStatus"
+              example:
+                jobId: job_01JGF3V0K2CHM7P9X4W6B8N1QD
+                documentType: INVOICE
+                status: COMPLETED
+                attemptCount: 1
+                createdAt: "2026-12-01T17:00:00Z"
+                updatedAt: "2026-12-01T17:00:12Z"
+                output:
+                  outputId: out_01JGF41JM8RF3K2Y6D9W0A5BXC
+                  mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                  downloadPath: /api/v1/document-jobs/job_01JGF3V0K2CHM7P9X4W6B8N1QD/output
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Job is unknown or belongs to another tenant.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/document-jobs/{jobId}/output:
+    get:
+      operationId: downloadInvoiceDocumentJobOutput
+      summary: Read a completed private XLSX output
+      x-required-permission: document-output.read
+      description: >-
+        Rechecks tenant scope and document-output.read on every request.
+        No public object URL, storage path, or bearer-capability reference is
+        returned. The output is available only after COMPLETED.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Private generated workbook.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Job/output is unknown, not completed, or belongs to another tenant.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    CoreServiceKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Existing service API key; never expose it to browsers.
+    PlatformIdentityAssertion:
+      type: apiKey
+      in: header
+      name: X-Klop-Platform-Identity
+      description: >-
+        Proposed signed Platform assertion. Must be cryptographically verified
+        and bound to the service key; arbitrary client-supplied claims are
+        untrusted. No verifier currently exists.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Opaque caller-generated key, 1-128 printable ASCII characters. Scope
+        is the verified tenant, actor, and operation. A matching fingerprint
+        returns the original job; a different fingerprint returns 409.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[!-~]{1,128}$"
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+  schemas:
+    CreateDocumentJobRequest:
+      type: object
+      additionalProperties: false
+      required: [documentId, documentType, processingProfile]
+      properties:
+        documentId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Opaque ID of an existing document owned by the verified tenant.
+        documentType:
+          type: string
+          const: INVOICE
+        processingProfile:
+          type: string
+          const: invoice-mvp-v1
+    DocumentJobAccepted:
+      type: object
+      additionalProperties: false
+      required: [jobId, status, statusUrl, acceptedAt]
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          const: QUEUED
+        statusUrl:
+          type: string
+          format: uri-reference
+        acceptedAt:
+          type: string
+          format: date-time
+    DocumentJobStatus:
+      type: object
+      additionalProperties: false
+      required: [jobId, documentType, status, attemptCount, createdAt, updatedAt]
+      properties:
+        jobId:
+          type: string
+        documentType:
+          type: string
+          const: INVOICE
+        status:
+          type: string
+          enum: [QUEUED, RUNNING, WAITING_RETRY, REVIEW_REQUIRED, COMPLETED, FAILED]
+        attemptCount:
+          type: integer
+          minimum: 0
+        retryAfter:
+          type: string
+          format: date-time
+          description: Present only for WAITING_RETRY.
+        errorCode:
+          type: string
+          maxLength: 64
+          description: Stable safe code; no provider message or extracted content.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        output:
+          $ref: "#/components/schemas/PrivateOutputReference"
+    PrivateOutputReference:
+      type: object
+      additionalProperties: false
+      required: [outputId, mediaType, downloadPath]
+      properties:
+        outputId:
+          type: string
+          description: Opaque lookup reference, not an authorization token.
+        mediaType:
+          type: string
+          const: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+        downloadPath:
+          type: string
+          format: uri-reference
+    Problem:
+      type: object
+      description: Bounded sanitized RFC Problem Details response.
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          maxLength: 256
+        title:
+          type: string
+          maxLength: 128
+        status:
+          type: integer
+        detail:
+          type: string
+          maxLength: 512
+        instance:
+          type: string
+          format: uri-reference
+          maxLength: 256
+        code:
+          type: string
+          maxLength: 64
+        correlationId:
+          type: string
+          maxLength: 64
+  responses:
+    BadRequest:
+      description: Invalid or malformed request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Missing or invalid service key or Platform assertion.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Authenticated caller lacks the required Core permission.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Document is unknown or outside the verified tenant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: Request exceeds the configured bounded request size.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnsupportedMediaType:
+      description: Unsupported request media type.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unprocessable:
+      description: Document, profile, or request failed canonical validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: Caller or tenant processing limit reached.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unavailable:
+      description: Durable storage or trusted identity dependency unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"

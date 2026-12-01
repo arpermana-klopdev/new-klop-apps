@@ -22,3 +22,8 @@ proposal maps times to `datetimeoffset` and optimistic concurrency to
 `rowversion`. SQLite write locking differs from SQL Server row-version
 concurrency. See the [ERD](DATABASE_ERD.md), [data dictionary](DATA_DICTIONARY.md),
 and [procedure mapping](STORED_PROCEDURE_MAPPING.md).
+
+An additive SQLite v2 invoice-processing schema is documented as a
+non-executable proposal in [SQLITE_V2_INVOICE_PROPOSAL.md](SQLITE_V2_INVOICE_PROPOSAL.md).
+It is not embedded in Infrastructure or Database Studio, is not migrated or
+executed, and does not change the v1 source manifest or historical snapshot.

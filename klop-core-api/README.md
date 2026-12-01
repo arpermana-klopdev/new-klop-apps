@@ -22,6 +22,13 @@ credentials, SQL Server schema/procedure execution, administrative APIs, log
 retention, migrations, OTLP export, and all business processing components.
 This is not Production Ready and is not FROZEN.
 
+The invoice document-job API and SQLite v2 data model are design proposals
+only; no document-job routes, worker, OCR/AI processing, storage adapters, or
+output generation are implemented. See
+[the CORE-01 audit and contract](docs/CORE_01_AUDIT_AND_JOB_CONTRACT.md),
+[the OpenAPI proposal](docs/openapi/document-jobs-v1.yaml), and
+[the SQLite v2 proposal](docs/SQLITE_V2_INVOICE_PROPOSAL.md).
+
 ## Prerequisites
 
 - .NET 10 SDK/runtime
