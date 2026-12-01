@@ -391,6 +391,22 @@ def counts(connection: sqlite3.Connection, email: str) -> dict[str, int]:
     }
 
 
+def registration_table_counts(connection: sqlite3.Connection) -> dict[str, int]:
+    tables = (
+        "iam__Users",
+        "iam__UserCredentials",
+        "iam__VerificationChallenges",
+        "reg__RegistrationApplications",
+        "reg__RegistrationApplicationHistory",
+        "leg__UserLegalConsents",
+        "aud__AuditEvents",
+    )
+    return {
+        table: connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+        for table in tables
+    }
+
+
 def exercise_registration(
     opener: urllib.request.OpenerDirector, url: str, runtime_path: Path, directory: Path
 ) -> None:
@@ -412,6 +428,62 @@ def exercise_registration(
     assert status == 200 and headers.get("Content-Type", "").startswith("application/pdf")
     assert pdf.startswith(b"%PDF-") and b"NON-PRODUCTION LOCAL TEST FIXTURE" in pdf
     assert hashlib.sha256(pdf).hexdigest() == metadata["contentHash"]
+
+    with sqlite3.connect(runtime_path) as connection:
+        storage_reference, original_title = connection.execute(
+            "SELECT StorageReference, Title FROM leg__LegalDocumentVersions WHERE DocumentVersionId = ?",
+            (metadata["documentVersionId"].replace("-", ""),),
+        ).fetchone()
+    legal_file = runtime_path.parent / "legal-documents" / f"{storage_reference}.pdf"
+    original_pdf = legal_file.read_bytes()
+
+    def reject_unavailable_document(email: str) -> None:
+        with sqlite3.connect(runtime_path) as connection:
+            before = registration_table_counts(connection)
+        status, response = post_json(
+            opener, f"{url}/api/v1/auth/register",
+            registration_payload(email, metadata["documentVersionId"]),
+        )
+        assert status == 503 and response["error"]["code"] == "LEGAL_DOCUMENT_UNAVAILABLE", response
+        response_has_no_sensitive_values(response, email, "Local-E2E-Password-567!")
+        with sqlite3.connect(runtime_path) as connection:
+            assert registration_table_counts(connection) == before
+            assert counts(connection, email) == {
+                "users": 0, "credentials": 0, "challenges": 0, "applications": 0,
+                "history": 0, "consents": 0, "audits": 0,
+            }
+
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute(
+            """
+            UPDATE leg__LegalDocumentVersions SET Title = ''
+            WHERE DocumentVersionId = ?
+            """,
+            (metadata["documentVersionId"].replace("-", ""),),
+        )
+    try:
+        reject_unavailable_document("invalid-terms-metadata@example.invalid")
+    finally:
+        with sqlite3.connect(runtime_path) as connection:
+            connection.execute(
+                """
+                UPDATE leg__LegalDocumentVersions SET Title = ?
+                WHERE DocumentVersionId = ?
+                """,
+                (original_title, metadata["documentVersionId"].replace("-", "")),
+            )
+
+    legal_file.write_bytes(b"%PDF-corrupt")
+    try:
+        reject_unavailable_document("corrupt-terms-pdf@example.invalid")
+    finally:
+        legal_file.write_bytes(original_pdf)
+
+    legal_file.unlink()
+    try:
+        reject_unavailable_document("missing-terms-pdf@example.invalid")
+    finally:
+        legal_file.write_bytes(original_pdf)
 
     email = "sqlite-registration-e2e@example.invalid"
     password = "Local-E2E-Password-567!"
@@ -638,13 +710,6 @@ def exercise_registration(
     with sqlite3.connect(runtime_path) as connection:
         assert counts(connection, concurrent_email)["users"] == 1
 
-    with sqlite3.connect(runtime_path) as connection:
-        storage_reference = connection.execute(
-            "SELECT StorageReference FROM leg__LegalDocumentVersions WHERE DocumentVersionId = ?",
-            (metadata["documentVersionId"].replace("-", ""),),
-        ).fetchone()[0]
-    legal_file = runtime_path.parent / "legal-documents" / f"{storage_reference}.pdf"
-    original_pdf = legal_file.read_bytes()
     legal_file.write_bytes(b"%PDF-corrupt")
     status, response = get_json(
         opener, f"{url}/api/v1/public/legal/terms/{metadata['documentVersionId']}/file"

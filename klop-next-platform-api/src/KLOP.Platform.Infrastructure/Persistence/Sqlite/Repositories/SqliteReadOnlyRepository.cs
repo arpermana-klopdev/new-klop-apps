@@ -11,7 +11,8 @@ public sealed class SqliteReadOnlyRepository(
     SqliteConnectionFactory factory,
     RuntimeSettings settings,
     IRuntimeConfigurationReader configurationReader,
-    SqliteRegistrationConnectionFactory registrationConnectionFactory)
+    SqliteRegistrationConnectionFactory registrationConnectionFactory,
+    ILegalDocumentStorage legalDocumentStorage)
 {
     public async Task<(long UserId, long ChallengeId)> Register(
         string email,
@@ -78,11 +79,35 @@ public sealed class SqliteReadOnlyRepository(
             }
             catch (Exception exception) when (exception is FormatException or DataException)
             {
-                throw new PlatformFeatureUnavailableException();
+                throw new LegalDocumentStorageUnavailableException(
+                    "The published legal document metadata is invalid.");
             }
-            if (currentTerms is null || currentTerms.DocumentVersionId != termsDocumentVersionId ||
-                currentTerms.ContentHash.Length != 32 || currentTerms.FileSizeBytes > maximumUploadBytes)
+            if (currentTerms is null)
                 throw new TermsVersionOutdatedException();
+            if (currentTerms.DocumentVersionId == Guid.Empty ||
+                currentTerms.DocumentTypeCode != "TERMS_AND_CONDITIONS" ||
+                currentTerms.PublicationStatus != "PUBLISHED" ||
+                currentTerms.EffectiveAtUtc > DateTime.UtcNow ||
+                !string.Equals(currentTerms.RegistrationTypeCode, RegistrationTypeCodes.Personal,
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(currentTerms.Title) ||
+                string.IsNullOrWhiteSpace(currentTerms.VersionIdentifier) ||
+                currentTerms.ContentHash.Length != 32 ||
+                currentTerms.MimeType != "application/pdf" ||
+                currentTerms.FileSizeBytes <= 0 ||
+                currentTerms.FileSizeBytes > maximumUploadBytes ||
+                !Guid.TryParseExact(currentTerms.StorageReference, "N", out var storageId) ||
+                storageId == Guid.Empty)
+                throw new LegalDocumentStorageUnavailableException(
+                    "The published legal document metadata is invalid.");
+            if (currentTerms.DocumentVersionId != termsDocumentVersionId)
+                throw new TermsVersionOutdatedException();
+
+            await using (await legalDocumentStorage.OpenPdf(
+                currentTerms.StorageReference, currentTerms.FileSizeBytes, maximumUploadBytes,
+                currentTerms.ContentHash, cancellationToken))
+            {
+            }
 
             var cleanEmail = email.Trim();
             var normalizedEmail = SecretTokens.NormalizeEmail(email);
@@ -196,6 +221,7 @@ public sealed class SqliteReadOnlyRepository(
                 """{"registrationType":"PERSONAL","verificationState":"EMAIL_PENDING"}""",
                 requestId, correlationId, cancellationToken);
 
+            cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
             return (userId, challengeId);
         }

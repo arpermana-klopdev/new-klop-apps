@@ -62,7 +62,7 @@ public sealed class SqliteRuntimeTests
         var reader = new SqliteRuntimeConfigurationReader(factory);
         var settings = await RuntimeSettings.Load(reader);
         var repository = new SqliteReadOnlyRepository(factory, settings, reader,
-            fixture.CreateRegistrationFactory());
+            fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage());
 
         var organizationTypes = await repository.OrganizationTypes(CancellationToken.None);
         var tenantTypes = await repository.TenantTypes(CancellationToken.None);
@@ -120,7 +120,8 @@ public sealed class SqliteRuntimeTests
 
         var factory = fixture.CreateFactory();
         var repository = new SqliteReadOnlyRepository(factory, fixture.Settings,
-            new SqliteRuntimeConfigurationReader(factory), fixture.CreateRegistrationFactory());
+            new SqliteRuntimeConfigurationReader(factory), fixture.CreateRegistrationFactory(),
+            new TestLegalDocumentStorage());
 
         var terms = await repository.GetCurrentTerms("PERSONAL", CancellationToken.None);
 
@@ -140,7 +141,7 @@ public sealed class SqliteRuntimeTests
 
         var settings = await RuntimeSettings.Load(reader);
         var repository = new SqliteReadOnlyRepository(factory, settings, reader,
-            fixture.CreateRegistrationFactory());
+            fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage());
         await repository.CheckDatabase(CancellationToken.None);
         await repository.CheckDatabase(CancellationToken.None);
 
@@ -160,6 +161,7 @@ public sealed class SqliteRuntimeTests
             new SqliteRuntimeConfigurationReader(factory));
         services.AddPlatformSqliteInfrastructure(
             factory, fixture.Settings, new KeyVaultSecrets(configuration), keyMaterial);
+        services.AddSingleton<ILegalDocumentStorage, TestLegalDocumentStorage>();
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -178,7 +180,7 @@ public sealed class SqliteRuntimeTests
         var repository = SqliteRepositoryProxy.Create<IPlatformRepository>(
             new SqliteReadOnlyRepository(fixture.CreateFactory(), fixture.Settings,
                 new SqliteRuntimeConfigurationReader(fixture.CreateFactory()),
-                fixture.CreateRegistrationFactory()));
+                fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage()));
 
         var exception = await Assert.ThrowsAsync<TenantRegistrationDisabledException>(() =>
             repository.Register("dev@example.invalid", "Development", "hash", new byte[32], "request",
@@ -370,6 +372,20 @@ public sealed class SqliteRuntimeTests
             DisposeCount++;
             return ValueTask.CompletedTask;
         }
+    }
+
+    private sealed class TestLegalDocumentStorage : ILegalDocumentStorage
+    {
+        public Task<Stream> OpenPdf(string storageReference, long expectedSizeBytes, long maximumSizeBytes,
+            byte[] expectedSha256, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<StoredLegalDocument> SavePdf(Stream source, long expectedSizeBytes, long maximumSizeBytes,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeletePdf(string storageReference, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class RuntimeFixture : IDisposable

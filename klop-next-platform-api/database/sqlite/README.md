@@ -6,7 +6,9 @@ The source is the offline, sanitized `database/studio/v1.2/KlopPlatform.db` proj
 
 SQLite stores UTC timestamps as the existing ISO-8601 text representation and row versions as 8-byte blobs. The runtime adapter uses the existing `ValueType`/`StorageType` columns and active configuration rows; it does not translate or weaken settings validation. Runtime configuration is authoritative in `cfg__SystemConfigurations`. Legal-consent enforcement remains enabled; registration and outbound notification settings remain disabled until the explicit setup command runs. The existing Development terms-bypass launch setting is ignored in SQLite mode. No SMTP transport or Key Vault call is made in SQLite mode. A successful registration returns the existing generic 202 envelope and explicitly states that no verification email is delivered in this Development SQLite environment. The challenge stores only the SHA-256 token hash; the raw token is not returned, logged, or retrievable. Signing uses the existing ephemeral Development key when Key Vault is not configured.
 
-## Linux/macOS
+The writable SQLite registration connection uses native file-identity APIs and is supported on Windows and Linux only. macOS is not supported for the writable registration runtime; do not infer support from the shared provisioning or read-only SQLite tooling.
+
+## Linux
 
 From the repository root:
 

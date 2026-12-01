@@ -50,6 +50,7 @@ public static class InfrastructureRegistration
         services.AddSingleton(runtimeSettings);
         services.AddSingleton<IPlatformRuntimeSettings>(runtimeSettings);
         services.AddSingleton<IPasswordPolicy>(runtimeSettings);
+        services.AddSingleton<ILegalDocumentStorage, FileSystemLegalDocumentStorage>();
         services.AddSingleton(keyVaultSecrets);
         services.AddSingleton(keyMaterial);
         services.AddSingleton<TokenIssuer>();
@@ -81,7 +82,6 @@ public static class InfrastructureRegistration
         services.AddScoped<ISystemConfigurationRepository>(provider =>
             SqliteRepositoryProxy.Create<ISystemConfigurationRepository>(
                 provider.GetRequiredService<SqliteReadOnlyRepository>()));
-        services.AddSingleton<ILegalDocumentStorage, FileSystemLegalDocumentStorage>();
         services.AddTransient<IVerificationEmailSender, SqliteUnavailableEmailSender>();
         return services;
     }
