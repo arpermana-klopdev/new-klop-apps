@@ -217,16 +217,20 @@ export function LoginPage() {
         password: values.password,
         registrationType,
       };
+      let accepted: { message: string };
       if (policy.termsRequired && document) {
-        await authApi.registerWithTerms({
+        accepted = await authApi.registerWithTerms({
           ...request,
           termsDocumentVersionId: document.documentVersionId,
           termsAccepted: true,
         });
       } else {
-        await authApi.register(request);
+        accepted = await authApi.register(request);
       }
       clearSensitiveDraft();
+      const emailDeliveryUnavailable =
+        accepted?.message?.includes("no verification email is delivered") ?? false;
+      setMessage(emailDeliveryUnavailable ? accepted.message : null);
       setMode("accepted");
     } catch (requestError: unknown) {
       const apiError = toApiRequestError(requestError);
@@ -265,7 +269,9 @@ export function LoginPage() {
         : mode === "register"
           ? "Create your account"
           : mode === "accepted"
-            ? "Check your email"
+            ? message?.includes("no verification email is delivered")
+              ? "Registration accepted"
+              : "Check your email"
             : mode === "verify"
               ? "Verify your email"
               : "Resend verification";
@@ -366,6 +372,7 @@ export function LoginPage() {
         {mode === "accepted" && (
           <RegistrationAccepted
             registrationType={registrationType}
+            emailDeliveryUnavailable={message?.includes("no verification email is delivered") ?? false}
             onResend={() => {
               resetFeedback();
               setMode("resend");
@@ -517,30 +524,36 @@ function RegistrationTypeSelection({
 
 function RegistrationAccepted({
   registrationType,
+  emailDeliveryUnavailable,
   onResend,
   onVerify,
 }: {
   registrationType: RegistrationType | null;
+  emailDeliveryUnavailable: boolean;
   onResend: () => void;
   onVerify: () => void;
 }) {
   return (
     <div className="auth-form-stack">
-      <Notice kind="info">
-        If your registration is accepted, verification instructions will be sent to your email address.
-      </Notice>
+      {!emailDeliveryUnavailable && (
+        <Notice kind="info">
+          If your registration is accepted, verification instructions will be sent to your email address.
+        </Notice>
+      )}
       <p className="auth-accepted-note">
         Your account is not signed in, no Tenant has been created, and email verification is required before onboarding.
       </p>
       {registrationType && <OnboardingPreview registrationType={registrationType} />}
-      <div className="auth-accepted-actions">
-        <button type="button" className="auth-mode-link" onClick={onResend}>
-          Resend verification instructions
-        </button>
-        <button type="button" className="auth-mode-link" onClick={onVerify}>
-          I have a verification code
-        </button>
-      </div>
+      {!emailDeliveryUnavailable && (
+        <div className="auth-accepted-actions">
+          <button type="button" className="auth-mode-link" onClick={onResend}>
+            Resend verification instructions
+          </button>
+          <button type="button" className="auth-mode-link" onClick={onVerify}>
+            I have a verification code
+          </button>
+        </div>
+      )}
     </div>
   );
 }

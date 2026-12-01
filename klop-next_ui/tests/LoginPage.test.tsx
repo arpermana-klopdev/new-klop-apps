@@ -577,6 +577,27 @@ describe("LoginPage", () => {
     },
   );
 
+  it("truthfully shows accepted SQLite registration without email delivery or resend actions", async () => {
+    approvedTermsFixture.enabled = true;
+    vi.mocked(authApi.registerWithTerms).mockResolvedValue({
+      message: "Registration request accepted; no verification email is delivered in this Development SQLite environment.",
+    });
+    renderLogin("/register");
+    await selectRegistrationType("PERSONAL");
+    fillValidRegistration();
+    await acceptTerms("PERSONAL");
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(await screen.findByRole("heading", { name: "Registration accepted" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "no verification email is delivered in this Development SQLite environment",
+    );
+    expect(screen.queryByRole("button", { name: "Resend verification instructions" }))
+      .not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "I have a verification code" }))
+      .not.toBeInTheDocument();
+  });
+
   it("submits a direct registration without Terms only when the server policy allows it", async () => {
     vi.mocked(authApi.getRegistrationPolicy).mockResolvedValue({
       termsRequired: false,

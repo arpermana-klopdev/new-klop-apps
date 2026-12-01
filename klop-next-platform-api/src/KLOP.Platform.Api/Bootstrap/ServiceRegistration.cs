@@ -58,18 +58,20 @@ public static class ServiceRegistration
 
         SqlConnectionFactory? sqlConnectionFactory = null;
         SqliteConnectionFactory? sqliteConnectionFactory = null;
-        IRuntimeConfigurationReader configurationReader;
+        IRuntimeConfigurationReader? sqliteConfigurationReader = null;
+        RuntimeSettings settings;
         if (databaseProvider == RuntimeDatabaseProvider.SqlServer)
         {
             sqlConnectionFactory = new SqlConnectionFactory(configuration, environment.IsDevelopment());
-            configurationReader = new SqlServerRuntimeConfigurationReader(sqlConnectionFactory);
+            await using var configurationReader = new SqlServerRuntimeConfigurationReader(sqlConnectionFactory);
+            settings = await RuntimeSettings.Load(configurationReader, developmentTermsBypassEnabled);
         }
         else
         {
             sqliteConnectionFactory = new SqliteConnectionFactory(configuration);
-            configurationReader = new SqliteRuntimeConfigurationReader(sqliteConnectionFactory);
+            sqliteConfigurationReader = new SqliteRuntimeConfigurationReader(sqliteConnectionFactory);
+            settings = await RuntimeSettings.Load(sqliteConfigurationReader, developmentTermsBypassEnabled);
         }
-        var settings = await RuntimeSettings.Load(configurationReader, developmentTermsBypassEnabled);
         RegistrationPolicyRules.ValidateRuntime(settings, environment.IsDevelopment());
         if (environment.IsProduction() && !settings.SmtpRequireTls)
             throw new InvalidOperationException("SMTP TLS must be enabled in Production.");
@@ -93,7 +95,7 @@ public static class ServiceRegistration
         else
         {
             services.AddPlatformSqliteInfrastructure(sqliteConnectionFactory!, settings, keyVaultSecrets, keyMaterial);
-            services.AddSingleton(configurationReader);
+            services.AddSingleton(sqliteConfigurationReader!);
             services.AddHealthChecks().AddCheck<SqliteReadinessCheck>("sqlite", tags: ["ready"]);
         }
         services.AddSingleton<PasswordCodec>();

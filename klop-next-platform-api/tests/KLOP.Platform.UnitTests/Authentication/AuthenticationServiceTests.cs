@@ -3,6 +3,7 @@ using KLOP.Platform.Api.Endpoints.Authentication;
 using KLOP.Platform.Domain;
 using KLOP.Platform.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -242,7 +243,7 @@ public sealed class AuthenticationServiceTests
 
         var result = await AuthenticationHandlers.RegisterDirect(
             new DirectRegistrationRequest("user@example.com", "User", TestPassword, "ORGANIZATION"),
-            new DefaultHttpContext(), service, CancellationToken.None);
+            new DefaultHttpContext(), service, new ConfigurationBuilder().Build(), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status202Accepted, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Equal("ORGANIZATION", repository.LastRegistrationType);
@@ -275,7 +276,7 @@ public sealed class AuthenticationServiceTests
 
         var result = await AuthenticationHandlers.Register(
             new RegistrationRequest("user@example.com", "User", TestPassword),
-            new DefaultHttpContext(), service, CancellationToken.None);
+            new DefaultHttpContext(), service, new ConfigurationBuilder().Build(), CancellationToken.None);
 
         var response = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(StatusCodes.Status202Accepted, response.StatusCode);

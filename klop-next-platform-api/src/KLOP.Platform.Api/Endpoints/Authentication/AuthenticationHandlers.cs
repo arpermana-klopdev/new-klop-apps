@@ -1,5 +1,6 @@
 using KLOP.Platform.Application;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 
 namespace KLOP.Platform.Api.Endpoints.Authentication;
 
@@ -15,25 +16,32 @@ public static class AuthenticationHandlers
         DirectRegistrationRequest request,
         HttpContext context,
         AuthenticationService service,
+        IConfiguration configuration,
         CancellationToken cancellationToken) =>
-        Register(ToRegistrationCommand(request), context, service, cancellationToken);
+        Register(ToRegistrationCommand(request), context, service, configuration, cancellationToken);
 
     public static Task<IResult> RegisterTermsRequired(
         TermsRequiredRegistrationRequest request,
         HttpContext context,
         AuthenticationService service,
+        IConfiguration configuration,
         CancellationToken cancellationToken) =>
-        Register(ToRegistrationCommand(request), context, service, cancellationToken);
+        Register(ToRegistrationCommand(request), context, service, configuration, cancellationToken);
 
     public static async Task<IResult> Register(
         RegistrationRequest request,
         HttpContext context,
         AuthenticationService service,
+        IConfiguration configuration,
         CancellationToken cancellationToken)
     {
         await service.Register(request, ApiHelpers.Metadata(context), cancellationToken);
+        var acceptedMessage = string.Equals(configuration["Database:Provider"]?.Trim(), "SQLite",
+            StringComparison.OrdinalIgnoreCase)
+            ? "Registration request accepted; no verification email is delivered in this Development SQLite environment."
+            : "If accepted, verification instructions will be emailed.";
         return ApiHelpers.Success(context,
-            new { message = "If accepted, verification instructions will be emailed." },
+            new { message = acceptedMessage },
             StatusCodes.Status202Accepted);
     }
 

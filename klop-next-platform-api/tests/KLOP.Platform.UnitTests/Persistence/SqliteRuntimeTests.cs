@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using KLOP.Platform.Application;
 using KLOP.Platform.Infrastructure;
 using Microsoft.Data.Sqlite;
@@ -59,7 +61,8 @@ public sealed class SqliteRuntimeTests
         var factory = fixture.CreateFactory();
         var reader = new SqliteRuntimeConfigurationReader(factory);
         var settings = await RuntimeSettings.Load(reader);
-        var repository = new SqliteReadOnlyRepository(factory, settings, reader);
+        var repository = new SqliteReadOnlyRepository(factory, settings, reader,
+            fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage());
 
         var organizationTypes = await repository.OrganizationTypes(CancellationToken.None);
         var tenantTypes = await repository.TenantTypes(CancellationToken.None);
@@ -79,6 +82,56 @@ public sealed class SqliteRuntimeTests
     }
 
     [Fact]
+    public async Task SQLiteReadsOnlyEffectiveScopedPublishedTerms()
+    {
+        using var fixture = new RuntimeFixture();
+        var documentVersionId = Guid.NewGuid();
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = fixture.RuntimePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            ForeignKeys = true
+        }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO leg__LegalDocuments (LegalDocumentId, DocumentTypeCode)
+                VALUES ($documentId, 'TERMS_AND_CONDITIONS');
+                INSERT INTO leg__LegalDocumentVersions
+                    (DocumentVersionId, LegalDocumentId, VersionIdentifier, Title, EffectiveAtUtc,
+                     PublicationStatus, StorageReference, ContentHash, MimeType, FileSizeBytes,
+                     ApprovedAtUtc, PublishedAtUtc)
+                VALUES
+                    ($versionId, $documentId, '1.0', 'Synthetic Terms',
+                     $effectiveAtUtc, 'PUBLISHED', $storageReference, $contentHash,
+                     'application/pdf', 8, $effectiveAtUtc, $effectiveAtUtc);
+                INSERT INTO leg__LegalDocumentVersionScopes (DocumentVersionId, TenantTypeId)
+                SELECT $versionId, TenantTypeId FROM mst__TenantTypes WHERE Code = 'PERSONAL';
+                """;
+            command.Parameters.AddWithValue("$documentId", Guid.NewGuid().ToString("N"));
+            command.Parameters.AddWithValue("$versionId", documentVersionId.ToString("N"));
+            command.Parameters.AddWithValue("$effectiveAtUtc",
+                DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("$storageReference", Guid.NewGuid().ToString("N"));
+            command.Parameters.AddWithValue("$contentHash", new byte[32]);
+            command.ExecuteNonQuery();
+        }
+
+        var factory = fixture.CreateFactory();
+        var repository = new SqliteReadOnlyRepository(factory, fixture.Settings,
+            new SqliteRuntimeConfigurationReader(factory), fixture.CreateRegistrationFactory(),
+            new TestLegalDocumentStorage());
+
+        var terms = await repository.GetCurrentTerms("PERSONAL", CancellationToken.None);
+
+        Assert.NotNull(terms);
+        Assert.Equal(documentVersionId, terms.DocumentVersionId);
+        Assert.Equal("PERSONAL", terms.RegistrationTypeCode);
+        Assert.Equal("PUBLISHED", terms.PublicationStatus);
+    }
+
+    [Fact]
     public async Task RuntimeSettingsAndRepeatedReadinessLeaveReaderLifetimeWithCaller()
     {
         using var fixture = new RuntimeFixture();
@@ -87,7 +140,8 @@ public sealed class SqliteRuntimeTests
             new SqliteRuntimeConfigurationReader(factory));
 
         var settings = await RuntimeSettings.Load(reader);
-        var repository = new SqliteReadOnlyRepository(factory, settings, reader);
+        var repository = new SqliteReadOnlyRepository(factory, settings, reader,
+            fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage());
         await repository.CheckDatabase(CancellationToken.None);
         await repository.CheckDatabase(CancellationToken.None);
 
@@ -107,6 +161,7 @@ public sealed class SqliteRuntimeTests
             new SqliteRuntimeConfigurationReader(factory));
         services.AddPlatformSqliteInfrastructure(
             factory, fixture.Settings, new KeyVaultSecrets(configuration), keyMaterial);
+        services.AddSingleton<ILegalDocumentStorage, TestLegalDocumentStorage>();
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -124,13 +179,15 @@ public sealed class SqliteRuntimeTests
         using var fixture = new RuntimeFixture();
         var repository = SqliteRepositoryProxy.Create<IPlatformRepository>(
             new SqliteReadOnlyRepository(fixture.CreateFactory(), fixture.Settings,
-                new SqliteRuntimeConfigurationReader(fixture.CreateFactory())));
+                new SqliteRuntimeConfigurationReader(fixture.CreateFactory()),
+                fixture.CreateRegistrationFactory(), new TestLegalDocumentStorage()));
 
-        var exception = await Assert.ThrowsAsync<PlatformFeatureUnavailableException>(() =>
-            repository.Register("dev@example.invalid", "Development", "hash", [], "request",
-                Guid.NewGuid(), null, null, null, false, CancellationToken.None));
+        var exception = await Assert.ThrowsAsync<TenantRegistrationDisabledException>(() =>
+            repository.Register("dev@example.invalid", "Development", "hash", new byte[32], "request",
+                Guid.NewGuid(), RegistrationTypeCodes.Personal, Guid.NewGuid(), true, false,
+                CancellationToken.None));
 
-        Assert.Equal("This feature is not available with the selected database provider.", exception.Message);
+        Assert.Equal("Tenant registration is disabled.", exception.Message);
     }
 
     [Fact]
@@ -176,6 +233,73 @@ public sealed class SqliteRuntimeTests
 
         var source = SqliteConnectionFactory.ResolveStudioSourcePath();
         Assert.Throws<InvalidOperationException>(() => new SqliteConnectionFactory(source, source));
+    }
+
+    [Fact]
+    public void SQLiteRegistrationWriterIsDevelopmentOnlyAndRejectsUnprovisionedRuntime()
+    {
+        using var fixture = new RuntimeFixture();
+        var factory = fixture.CreateFactory();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new SqliteRegistrationConnectionFactory(factory, RuntimeDatabaseProvider.SqlServer, true));
+        Assert.Throws<InvalidOperationException>(() =>
+            new SqliteRegistrationConnectionFactory(factory, RuntimeDatabaseProvider.SQLite, false));
+        var writer = fixture.CreateRegistrationFactory();
+        var before = SHA256.HashData(File.ReadAllBytes(fixture.RuntimePath));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => writer.Open());
+
+        Assert.Equal("The SQLite registration runtime is unavailable or invalid.", exception.Message);
+        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(fixture.RuntimePath)));
+    }
+
+    [Fact]
+    public void SQLiteRegistrationWriterRejectsHardlinkAndSymlinkAliases()
+    {
+        using var fixture = new RuntimeFixture();
+        fixture.PrepareRegistrationWriter();
+        var source = SqliteConnectionFactory.ResolveStudioSourcePath();
+        var aliasRoot = Path.Combine(Path.GetTempPath(), $"klop-sqlite-alias-{Guid.NewGuid():N}");
+        var aliasRuntime = Path.Combine(aliasRoot, "runtime", "KlopPlatform.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(aliasRuntime)!);
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                Assert.Equal(0, CreateHardLink(fixture.RuntimePath, aliasRuntime));
+                Assert.Throws<InvalidOperationException>(() =>
+                    new SqliteRegistrationConnectionFactory(
+                        new SqliteConnectionFactory(aliasRuntime, source),
+                        RuntimeDatabaseProvider.SQLite, true));
+                File.Delete(aliasRuntime);
+            }
+
+            var linkedRuntime = Path.Combine(aliasRoot, "linked-runtime");
+            Directory.CreateSymbolicLink(linkedRuntime, Path.GetDirectoryName(fixture.RuntimePath)!);
+            var symlinkPath = Path.Combine(linkedRuntime, "KlopPlatform.db");
+            Assert.Throws<InvalidOperationException>(() =>
+                new SqliteRegistrationConnectionFactory(
+                    new SqliteConnectionFactory(symlinkPath, source),
+                    RuntimeDatabaseProvider.SQLite, true));
+
+            var writer = fixture.CreateRegistrationFactory();
+            using (writer.Open()) { }
+            var danglingSidecar = fixture.RuntimePath + "-shm";
+            File.CreateSymbolicLink(danglingSidecar, fixture.RuntimePath + ".missing");
+            var danglingException = Assert.Throws<InvalidOperationException>(() => writer.Open());
+            Assert.Equal("The SQLite registration runtime is unavailable or invalid.", danglingException.Message);
+            File.Delete(danglingSidecar);
+
+            File.CreateSymbolicLink(fixture.RuntimePath + "-wal", source);
+            var exception = Assert.Throws<InvalidOperationException>(() => writer.Open());
+            Assert.Equal("The SQLite registration runtime is unavailable or invalid.", exception.Message);
+            Assert.DoesNotContain(aliasRuntime, exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(aliasRoot, recursive: true);
+        }
     }
 
     [Fact]
@@ -231,6 +355,9 @@ public sealed class SqliteRuntimeTests
             ["Database:Provider"] = provider
         }).Build();
 
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int CreateHardLink(string existingPath, string newPath);
+
     private sealed class TrackingRuntimeConfigurationReader(IRuntimeConfigurationReader inner)
         : IRuntimeConfigurationReader
     {
@@ -247,9 +374,24 @@ public sealed class SqliteRuntimeTests
         }
     }
 
+    private sealed class TestLegalDocumentStorage : ILegalDocumentStorage
+    {
+        public Task<Stream> OpenPdf(string storageReference, long expectedSizeBytes, long maximumSizeBytes,
+            byte[] expectedSha256, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<StoredLegalDocument> SavePdf(Stream source, long expectedSizeBytes, long maximumSizeBytes,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeletePdf(string storageReference, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class RuntimeFixture : IDisposable
     {
-        private readonly string directory = Path.Combine(Path.GetTempPath(), $"klop-sqlite-{Guid.NewGuid():N}");
+        private readonly string directory = Path.Combine(
+            Path.GetTempPath(), $"klop-sqlite-{Guid.NewGuid():N}", "runtime");
 
         public RuntimeFixture(bool provisioned = true)
         {
@@ -296,6 +438,33 @@ public sealed class SqliteRuntimeTests
 
         public SqliteConnectionFactory CreateFactory() =>
             new(RuntimePath, SqliteConnectionFactory.ResolveStudioSourcePath());
+
+        public SqliteRegistrationConnectionFactory CreateRegistrationFactory() =>
+            new(CreateFactory(), RuntimeDatabaseProvider.SQLite, isDevelopment: true);
+
+        public void PrepareRegistrationWriter()
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = RuntimePath,
+                Mode = SqliteOpenMode.ReadWrite,
+                ForeignKeys = true
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                PRAGMA user_version = 121;
+                CREATE TABLE runtime__Metadata (Key TEXT PRIMARY KEY, Value TEXT NOT NULL);
+                INSERT INTO runtime__Metadata (Key, Value)
+                VALUES ('runtime_recipe', 'sqlite-registration-v1.0');
+                INSERT INTO runtime__Metadata (Key, Value)
+                VALUES ('runtime_source_sha256', $sourceHash);
+                """;
+            command.Parameters.AddWithValue("$sourceHash", Convert.ToHexString(
+                SHA256.HashData(File.ReadAllBytes(SqliteConnectionFactory.ResolveStudioSourcePath())))
+                .ToLowerInvariant());
+            command.ExecuteNonQuery();
+        }
 
         public void Deactivate(string key)
         {
