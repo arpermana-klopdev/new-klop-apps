@@ -20,6 +20,10 @@ public static class ServiceRegistration
 
         if (!environment.IsDevelopment() && !environment.IsProduction())
             throw new InvalidOperationException("Only Development and Production environments are supported.");
+        var databaseProvider = RuntimeDatabaseProviderSelection.Resolve(configuration, environment.IsDevelopment());
+        if (databaseProvider == RuntimeDatabaseProvider.SQLite &&
+            !string.IsNullOrWhiteSpace(configuration["KeyVault:VaultUri"]))
+            throw new InvalidOperationException("Key Vault is not available with the SQLite Development provider.");
         var allowedHosts = configuration["AllowedHosts"];
         if (string.IsNullOrWhiteSpace(allowedHosts) ||
             (environment.IsProduction() && allowedHosts.Split(';').Any(host => host.Trim() == "*")))
@@ -48,11 +52,24 @@ public static class ServiceRegistration
             }
         });
 
-        var developmentTermsBypassEnabled =
-            configuration.GetValue<bool>("Registration:DevelopmentTermsBypassEnabled");
+        var developmentTermsBypassEnabled = databaseProvider == RuntimeDatabaseProvider.SQLite
+            ? false
+            : configuration.GetValue<bool>("Registration:DevelopmentTermsBypassEnabled");
 
-        var bootstrapFactory = new SqlConnectionFactory(configuration, environment.IsDevelopment());
-        var settings = await RuntimeSettings.Load(bootstrapFactory, developmentTermsBypassEnabled);
+        SqlConnectionFactory? sqlConnectionFactory = null;
+        SqliteConnectionFactory? sqliteConnectionFactory = null;
+        IRuntimeConfigurationReader configurationReader;
+        if (databaseProvider == RuntimeDatabaseProvider.SqlServer)
+        {
+            sqlConnectionFactory = new SqlConnectionFactory(configuration, environment.IsDevelopment());
+            configurationReader = new SqlServerRuntimeConfigurationReader(sqlConnectionFactory);
+        }
+        else
+        {
+            sqliteConnectionFactory = new SqliteConnectionFactory(configuration);
+            configurationReader = new SqliteRuntimeConfigurationReader(sqliteConnectionFactory);
+        }
+        var settings = await RuntimeSettings.Load(configurationReader, developmentTermsBypassEnabled);
         RegistrationPolicyRules.ValidateRuntime(settings, environment.IsDevelopment());
         if (environment.IsProduction() && !settings.SmtpRequireTls)
             throw new InvalidOperationException("SMTP TLS must be enabled in Production.");
@@ -68,7 +85,17 @@ public static class ServiceRegistration
         var keyMaterial = await KeyMaterial.Load(configuration, environment, settings, keyVaultSecrets,
             CancellationToken.None);
 
-        services.AddPlatformInfrastructure(bootstrapFactory, settings, keyVaultSecrets, keyMaterial);
+        if (databaseProvider == RuntimeDatabaseProvider.SqlServer)
+        {
+            services.AddPlatformInfrastructure(sqlConnectionFactory!, settings, keyVaultSecrets, keyMaterial);
+            services.AddHealthChecks().AddCheck<SqlServerReadinessCheck>("sql-server", tags: ["ready"]);
+        }
+        else
+        {
+            services.AddPlatformSqliteInfrastructure(sqliteConnectionFactory!, settings, keyVaultSecrets, keyMaterial);
+            services.AddSingleton(configurationReader);
+            services.AddHealthChecks().AddCheck<SqliteReadinessCheck>("sqlite", tags: ["ready"]);
+        }
         services.AddSingleton<PasswordCodec>();
         services.AddScoped<AuthenticationService>();
         services.AddScoped<TenantManagementService>();
@@ -83,8 +110,6 @@ public static class ServiceRegistration
         services.AddScoped<SystemConfigurationService>();
         services.AddScoped<IAuthorizationHandler, TenantPermissionHandler>();
         services.AddScoped<IAuthorizationHandler, PlatformPermissionHandler>();
-        services.AddHealthChecks().AddCheck<SqlServerReadinessCheck>("sql-server", tags: ["ready"]);
-
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

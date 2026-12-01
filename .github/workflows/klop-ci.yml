@@ -39,6 +39,38 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           cp -a "$studio" "$work/studio"
           python3 -B "$work/studio/v1.2/test_rebuild.py"
+          python3 -B "$studio/../sqlite/provision.py" --output "$work/KlopPlatform.runtime.db"
+          python3 -B - "$work/KlopPlatform.runtime.db" <<'PY'
+          import sqlite3
+          import sys
+
+          connection = sqlite3.connect(sys.argv[1])
+          assert connection.execute("PRAGMA user_version").fetchone() == (120,)
+          assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+          assert connection.execute("PRAGMA foreign_key_check").fetchone() is None
+          assert connection.execute(
+              "SELECT COUNT(*) FROM cfg__SystemConfigurations WHERE IsActive = 1"
+          ).fetchone() == (22,)
+          for table in (
+              "iam__Users", "iam__UserCredentials", "iam__ExternalIdentities",
+              "iam__VerificationChallenges", "iam__PlatformRoleAssignments",
+              "iam__TenantRoleAssignments", "iam__AuthSessions", "iam__RefreshTokens",
+              "ten__Tenants", "ten__Organizations", "ten__TenantMemberships",
+              "reg__RegistrationApplications", "reg__PersonalOnboardingDetails",
+              "reg__OrganizationOnboardingDetails", "mst__RolePermissions",
+          ):
+              assert connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone() == (0,)
+          connection.close()
+          PY
+          runtime_hash="$(sha256sum "$work/KlopPlatform.runtime.db" | cut -d' ' -f1)"
+          if python3 -B "$studio/../sqlite/provision.py" --output "$work/KlopPlatform.runtime.db"; then
+            echo "Provisioner unexpectedly replaced an existing runtime database."
+            exit 1
+          else
+            code=$?
+            test "$code" -eq 2
+          fi
+          test "$runtime_hash" = "$(sha256sum "$work/KlopPlatform.runtime.db" | cut -d' ' -f1)"
           for dir in "$studio" "$studio/v1.1" "$studio/v1.2"; do
             (cd "$dir" && sha256sum -c SHA256SUMS.txt)
           done
@@ -70,6 +102,8 @@ jobs:
         run: dotnet build tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release --no-restore
       - name: Backend unit and API contract regression tests
         run: dotnet test tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release --no-build --no-restore --logger "console;verbosity=normal"
+      - name: Provisioned SQLite API host smoke tests
+        run: python3 -B database/sqlite/api_smoke_test.py
 
   frontend:
     name: Frontend contracts, regression and build
