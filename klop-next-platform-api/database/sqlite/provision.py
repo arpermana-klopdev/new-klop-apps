@@ -52,8 +52,16 @@ EMPTY_RUNTIME_TABLES = (
     "ten__Organizations",
     "ten__TenantMemberships",
     "reg__RegistrationApplications",
+    "reg__RegistrationApplicationHistory",
     "reg__PersonalOnboardingDetails",
     "reg__OrganizationOnboardingDetails",
+    "leg__LegalDocuments",
+    "leg__LegalDocumentVersions",
+    "leg__LegalDocumentVersionScopes",
+    "leg__UserLegalConsents",
+    "aud__AuditEvents",
+    "aud__BusinessEvents",
+    "aud__SecurityEvents",
     "mst__RolePermissions",
 )
 SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
@@ -116,6 +124,8 @@ def provision(output: Path) -> None:
             }
             if not REQUIRED_TABLES.issubset(tables):
                 raise ValueError("source-schema-invalid")
+            if "runtime__Metadata" in tables:
+                raise ValueError("source-runtime-metadata-invalid")
             for key, (value, value_type, storage_type) in SEED.items():
                 cursor = connection.execute(
                     """
@@ -129,17 +139,32 @@ def provision(output: Path) -> None:
                 )
                 if cursor.rowcount != 1:
                     raise ValueError("runtime-setting-contract-invalid")
+            for table in EMPTY_RUNTIME_TABLES:
+                if connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone() != (0,):
+                    raise ValueError("runtime-source-data-invalid")
+            connection.execute(
+                """
+                CREATE TABLE runtime__Metadata (
+                    Key TEXT PRIMARY KEY NOT NULL,
+                    Value TEXT NOT NULL
+                )
+                """
+            )
+            connection.executemany(
+                "INSERT INTO runtime__Metadata (Key, Value) VALUES (?, ?)",
+                [
+                    ("runtime_recipe", "sqlite-provisioner-v1.2"),
+                    ("runtime_source_sha256", SOURCE_SHA256),
+                ],
+            )
             connection.execute(f"PRAGMA user_version = {RUNTIME_SCHEMA_VERSION}")
-            connection.commit()
             if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("runtime-foreign-key-check-failed")
             if connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
                 raise ValueError("runtime-integrity-check-failed")
+            connection.commit()
             if connection.execute("PRAGMA user_version").fetchone() != (RUNTIME_SCHEMA_VERSION,):
                 raise ValueError("runtime-version-invalid")
-            for table in EMPTY_RUNTIME_TABLES:
-                if connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone() != (0,):
-                    raise ValueError("runtime-source-data-invalid")
         finally:
             connection.close()
 

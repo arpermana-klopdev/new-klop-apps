@@ -1,5 +1,6 @@
 using Dapper;
 using System.Globalization;
+using System.Data;
 using KLOP.Platform.Application;
 using KLOP.Platform.Domain;
 using Microsoft.Data.Sqlite;
@@ -70,7 +71,15 @@ public sealed class SqliteReadOnlyRepository(
                 auditActionId is null || auditResultId is null)
                 throw new PlatformFeatureUnavailableException();
 
-            var currentTerms = await GetCurrentTerms(connection, transaction, cancellationToken);
+            LegalTermsDocument? currentTerms;
+            try
+            {
+                currentTerms = await GetCurrentTerms(connection, transaction, cancellationToken);
+            }
+            catch (Exception exception) when (exception is FormatException or DataException)
+            {
+                throw new PlatformFeatureUnavailableException();
+            }
             if (currentTerms is null || currentTerms.DocumentVersionId != termsDocumentVersionId ||
                 currentTerms.ContentHash.Length != 32 || currentTerms.FileSizeBytes > maximumUploadBytes)
                 throw new TermsVersionOutdatedException();
@@ -206,7 +215,7 @@ public sealed class SqliteReadOnlyRepository(
         string registrationType, CancellationToken cancellationToken) =>
         QueryTerms(
             """
-            WHERE scope.TenantTypeId = (
+            AND scope.TenantTypeId = (
                 SELECT TenantTypeId FROM mst__TenantTypes
                 WHERE Code = @RegistrationTypeCode AND IsActive = 1
             )
@@ -220,7 +229,7 @@ public sealed class SqliteReadOnlyRepository(
         Guid documentVersionId, CancellationToken cancellationToken) =>
         QueryTerms(
             """
-            WHERE v.DocumentVersionId = @DocumentVersionId
+            AND v.DocumentVersionId = @DocumentVersionId
             ORDER BY tenant.Code
             LIMIT 1
             """,
@@ -250,7 +259,7 @@ public sealed class SqliteReadOnlyRepository(
         try
         {
             await using var connection = factory.Open();
-            return await connection.QuerySingleOrDefaultAsync<LegalTermsDocument>(new CommandDefinition(
+            var row = await connection.QuerySingleOrDefaultAsync<SqliteTermsRow>(new CommandDefinition(
                 $"""
                 SELECT v.DocumentVersionId, d.DocumentTypeCode, v.Title, v.VersionIdentifier,
                        tenant.Code AS RegistrationTypeCode, v.EffectiveAtUtc, v.PublicationStatus,
@@ -266,12 +275,14 @@ public sealed class SqliteReadOnlyRepository(
                 """,
                 parameters, commandTimeout: settings.CommandTimeoutSeconds,
                 cancellationToken: cancellationToken));
+            return ToLegalTerms(row);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception exception) when (exception is SqliteException or InvalidOperationException)
+        catch (Exception exception) when (exception is SqliteException or InvalidOperationException or
+                                           DataException or FormatException)
         {
             throw new PlatformFeatureUnavailableException();
         }
@@ -341,8 +352,9 @@ public sealed class SqliteReadOnlyRepository(
     private async Task<LegalTermsDocument?> GetCurrentTerms(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        CancellationToken cancellationToken) =>
-        await connection.QuerySingleOrDefaultAsync<LegalTermsDocument>(new CommandDefinition(
+        CancellationToken cancellationToken)
+    {
+        var row = await connection.QuerySingleOrDefaultAsync<SqliteTermsRow>(new CommandDefinition(
             """
             SELECT v.DocumentVersionId, d.DocumentTypeCode, v.Title, v.VersionIdentifier,
                    tenant.Code AS RegistrationTypeCode, v.EffectiveAtUtc, v.PublicationStatus,
@@ -360,6 +372,27 @@ public sealed class SqliteReadOnlyRepository(
             """,
             transaction: transaction, commandTimeout: settings.CommandTimeoutSeconds,
             cancellationToken: cancellationToken));
+        return ToLegalTerms(row);
+    }
+
+    private static LegalTermsDocument? ToLegalTerms(SqliteTermsRow? row) =>
+        row is null
+            ? null
+            : new LegalTermsDocument
+            {
+                DocumentVersionId = Guid.ParseExact(row.DocumentVersionId, "N"),
+                DocumentTypeCode = row.DocumentTypeCode,
+                Title = row.Title,
+                VersionIdentifier = row.VersionIdentifier,
+                RegistrationTypeCode = row.RegistrationTypeCode,
+                EffectiveAtUtc = DateTime.Parse(row.EffectiveAtUtc, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal),
+                PublicationStatus = row.PublicationStatus,
+                StorageReference = row.StorageReference,
+                ContentHash = row.ContentHash,
+                MimeType = row.MimeType,
+                FileSizeBytes = row.FileSizeBytes
+            };
 
     private async Task InsertAudit(
         SqliteConnection connection,
@@ -397,6 +430,21 @@ public sealed class SqliteReadOnlyRepository(
     private static bool IsDuplicateEmail(SqliteException exception) =>
         exception.SqliteExtendedErrorCode == 2067 &&
         exception.Message.Contains("iam__Users.NormalizedEmail", StringComparison.Ordinal);
+
+    private sealed class SqliteTermsRow
+    {
+        public string DocumentVersionId { get; set; } = "";
+        public string DocumentTypeCode { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string VersionIdentifier { get; set; } = "";
+        public string RegistrationTypeCode { get; set; } = "";
+        public string EffectiveAtUtc { get; set; } = "";
+        public string PublicationStatus { get; set; } = "";
+        public string StorageReference { get; set; } = "";
+        public byte[] ContentHash { get; set; } = [];
+        public string MimeType { get; set; } = "";
+        public long FileSizeBytes { get; set; }
+    }
 
     public async Task<IReadOnlyList<TenantType>> TenantTypes(CancellationToken cancellationToken)
     {

@@ -228,7 +228,9 @@ export function LoginPage() {
         accepted = await authApi.register(request);
       }
       clearSensitiveDraft();
-      setMessage(accepted.message);
+      const emailDeliveryUnavailable =
+        accepted?.message?.includes("no verification email is delivered") ?? false;
+      setMessage(emailDeliveryUnavailable ? accepted.message : null);
       setMode("accepted");
     } catch (requestError: unknown) {
       const apiError = toApiRequestError(requestError);
@@ -533,6 +535,11 @@ function RegistrationAccepted({
 }) {
   return (
     <div className="auth-form-stack">
+      {!emailDeliveryUnavailable && (
+        <Notice kind="info">
+          If your registration is accepted, verification instructions will be sent to your email address.
+        </Notice>
+      )}
       <p className="auth-accepted-note">
         Your account is not signed in, no Tenant has been created, and email verification is required before onboarding.
       </p>

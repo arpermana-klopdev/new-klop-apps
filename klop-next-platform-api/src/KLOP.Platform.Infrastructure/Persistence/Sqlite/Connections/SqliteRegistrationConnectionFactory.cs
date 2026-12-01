@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 
 namespace KLOP.Platform.Infrastructure;
@@ -34,13 +35,10 @@ public sealed class SqliteRegistrationConnectionFactory
 
     public SqliteConnection Open()
     {
-        ValidatePath(readOnlyFactory.RuntimePath, readOnlyFactory.StudioSourcePath);
-        ValidateProvisioning();
-        ValidatePath(readOnlyFactory.RuntimePath, readOnlyFactory.StudioSourcePath);
-
         SqliteConnection? connection = null;
         try
         {
+            ValidatePath(readOnlyFactory.RuntimePath, readOnlyFactory.StudioSourcePath);
             connection = new SqliteConnection(connectionString);
             connection.Open();
             ValidatePath(readOnlyFactory.RuntimePath, readOnlyFactory.StudioSourcePath);
@@ -69,23 +67,6 @@ public sealed class SqliteRegistrationConnectionFactory
         }
     }
 
-    private void ValidateProvisioning()
-    {
-        using var connection = readOnlyFactory.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT
-                (SELECT user_version FROM pragma_user_version),
-                (SELECT Value FROM runtime__Metadata WHERE Key = 'runtime_recipe'),
-                (SELECT Value FROM runtime__Metadata WHERE Key = 'runtime_source_sha256')
-            """;
-        using var result = command.ExecuteReader();
-        if (!result.Read() || result.GetInt32(0) != RegistrationSchemaVersion ||
-            result.GetString(1) != RuntimeRecipe ||
-            result.GetString(2) != "c86aefcd447f569f6f4dd519f32aa2fae8f12cbba45d0d446a3fc726ab4140b2")
-            throw new InvalidOperationException("The SQLite registration runtime is unavailable or invalid.");
-    }
-
     private static void ValidatePath(string runtimePath, string studioSourcePath)
     {
         try
@@ -102,7 +83,9 @@ public sealed class SqliteRegistrationConnectionFactory
             var runtimeIdentity = GetIdentity(runtime);
             var sourceIdentity = GetIdentity(source);
             if (runtimeIdentity.LinkCount != 1 || sourceIdentity.LinkCount != 1 ||
-                runtimeIdentity.Device == sourceIdentity.Device && runtimeIdentity.Inode == sourceIdentity.Inode)
+                runtimeIdentity.Device == sourceIdentity.Device && runtimeIdentity.Inode == sourceIdentity.Inode ||
+                !SHA256.HashData(File.ReadAllBytes(source)).AsSpan().SequenceEqual(Convert.FromHexString(
+                    "c86aefcd447f569f6f4dd519f32aa2fae8f12cbba45d0d446a3fc726ab4140b2")))
                 throw new InvalidOperationException();
 
             foreach (var suffix in SidecarSuffixes)
@@ -111,9 +94,9 @@ public sealed class SqliteRegistrationConnectionFactory
                 if (File.Exists(sidecar) || Directory.Exists(sidecar))
                 {
                     ValidateNoReparsePoints(sidecar);
-                    if (GetIdentity(sidecar).LinkCount != 1)
+                    if ((File.GetAttributes(sidecar) & FileAttributes.Directory) != 0 ||
+                        GetIdentity(sidecar).LinkCount != 1)
                         throw new InvalidOperationException();
-                    throw new InvalidOperationException();
                 }
             }
         }

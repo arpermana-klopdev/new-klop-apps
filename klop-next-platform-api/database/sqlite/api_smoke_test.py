@@ -10,6 +10,9 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 
@@ -64,6 +67,23 @@ class ConnectionTrap:
 def provision(output: Path) -> None:
     subprocess.run(
         [sys.executable, "-B", str(PROVISIONER), "--output", str(output)],
+        check=True,
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+def setup_personal_registration(runtime_path: Path) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "database" / "sqlite" / "setup_personal_registration.py"),
+            "--runtime",
+            str(runtime_path),
+        ],
         check=True,
         cwd=ROOT,
         stdout=subprocess.PIPE,
@@ -165,13 +185,28 @@ def post_json(opener: urllib.request.OpenerDirector, url: str, data: dict) -> tu
         return response.status, json.loads(response.read())
 
 
+def get_bytes(opener: urllib.request.OpenerDirector, url: str) -> tuple[int, dict, bytes]:
+    request = urllib.request.Request(url, headers={"Accept": "application/pdf"})
+    try:
+        response = opener.open(request, timeout=5)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        return response.status, dict(response.headers), response.read()
+
+
 def assert_envelope(value: dict, success: bool) -> None:
     assert set(value) == {"success", "data", "error", "meta"}, value
     assert value["success"] is success, value
     assert isinstance(value["meta"], dict) and value["meta"].get("requestId"), value
 
 
-def smoke_host(runtime_path: Path, env: dict[str, str], directory: Path) -> None:
+def smoke_host(
+    runtime_path: Path,
+    env: dict[str, str],
+    directory: Path,
+    registration_enabled: bool = False,
+) -> None:
     port = free_port()
     url = f"http://127.0.0.1:{port}"
     env["ASPNETCORE_URLS"] = url
@@ -268,6 +303,22 @@ def smoke_host(runtime_path: Path, env: dict[str, str], directory: Path) -> None
         assert isinstance(unavailable["meta"], dict) and unavailable["meta"].get("requestId")
         assert str(runtime_path) not in json.dumps(unavailable)
         assert "synthetic-unavailable-flow-token" not in json.dumps(unavailable)
+
+        if registration_enabled:
+            exercise_registration(opener, url, runtime_path, directory)
+        else:
+            status, policy = get_json(opener, f"{url}/api/v1/auth/registration-policy")
+            assert status == 200 and policy["data"]["allowedRegistrationTypes"] == [], policy
+            status, missing_terms = get_json(
+                opener, f"{url}/api/v1/public/legal/terms/current?registrationType=PERSONAL"
+            )
+            assert status == 404 and missing_terms["error"]["code"] == "TERMS_UNAVAILABLE", missing_terms
+            status, rejected = post_json(
+                opener,
+                f"{url}/api/v1/auth/register",
+                registration_payload("disabled@example.invalid", str(uuid.uuid4())),
+            )
+            assert status == 400 or status == 403, rejected
     finally:
         process.terminate()
         try:
@@ -278,11 +329,401 @@ def smoke_host(runtime_path: Path, env: dict[str, str], directory: Path) -> None
         output_log.close()
 
 
+def registration_payload(email: str, terms_id: str) -> dict:
+    return {
+        "email": email,
+        "displayName": "Local SQLite E2E",
+        "password": "Local-E2E-Password-567!",
+        "registrationType": "PERSONAL",
+        "termsDocumentVersionId": terms_id,
+        "termsAccepted": True,
+    }
+
+
+def response_has_no_sensitive_values(response: dict, *values: str) -> None:
+    encoded = json.dumps(response)
+    for value in values:
+        assert value not in encoded, response
+
+
+def counts(connection: sqlite3.Connection, email: str) -> dict[str, int]:
+    normalized = email.strip().upper()
+    user = connection.execute(
+        "SELECT UserId FROM iam__Users WHERE NormalizedEmail = ?", (normalized,)
+    ).fetchone()
+    user_id = user[0] if user else -1
+    application = connection.execute(
+        """
+        SELECT ApplicationId, RequestId, CorrelationId
+        FROM reg__RegistrationApplications WHERE UserId = ?
+        """,
+        (user_id,),
+    ).fetchone()
+    application_id = application[0] if application else -1
+    consent_id = connection.execute(
+        "SELECT ConsentId FROM leg__UserLegalConsents WHERE ApplicationId = ? LIMIT 1",
+        (application_id,),
+    ).fetchone() if application_id != -1 else None
+    return {
+        "users": connection.execute(
+            "SELECT COUNT(*) FROM iam__Users WHERE NormalizedEmail = ?", (normalized,)
+        ).fetchone()[0],
+        "credentials": connection.execute(
+            "SELECT COUNT(*) FROM iam__UserCredentials WHERE UserId = ?", (user_id,)
+        ).fetchone()[0],
+        "challenges": connection.execute(
+            "SELECT COUNT(*) FROM iam__VerificationChallenges WHERE UserId = ?", (user_id,)
+        ).fetchone()[0],
+        "applications": connection.execute(
+            "SELECT COUNT(*) FROM reg__RegistrationApplications WHERE UserId = ?", (user_id,)
+        ).fetchone()[0],
+        "history": connection.execute(
+            "SELECT COUNT(*) FROM reg__RegistrationApplicationHistory WHERE ApplicationId = ?",
+            (application_id,),
+        ).fetchone()[0],
+        "consents": connection.execute(
+            "SELECT COUNT(*) FROM leg__UserLegalConsents WHERE ApplicationId = ?", (application_id,)
+        ).fetchone()[0],
+        "audits": connection.execute(
+            "SELECT COUNT(*) FROM aud__AuditEvents WHERE RequestId = ? AND CorrelationId = ?",
+            (application[1], application[2]) if application else ("", ""),
+        ).fetchone()[0] if consent_id else 0,
+    }
+
+
+def exercise_registration(
+    opener: urllib.request.OpenerDirector, url: str, runtime_path: Path, directory: Path
+) -> None:
+    status, policy = get_json(opener, f"{url}/api/v1/auth/registration-policy")
+    assert status == 200 and policy["data"]["allowedRegistrationTypes"] == ["PERSONAL"], policy
+
+    status, terms = get_json(
+        opener, f"{url}/api/v1/public/legal/terms/current?registrationType=PERSONAL"
+    )
+    if status != 200 or terms.get("success") is not True:
+        output_log = directory / "host-output.log"
+        host_output = output_log.read_text(errors="replace") if output_log.exists() else ""
+        raise AssertionError(f"Current Terms request failed: {terms}\n{host_output}")
+    metadata = terms["data"]
+    assert metadata["registrationType"] == "PERSONAL"
+    assert metadata["publicationStatus"] == "PUBLISHED"
+    assert metadata["contentHash"] and metadata["version"] == "LOCAL-NONPRODUCTION-1.0"
+    status, headers, pdf = get_bytes(opener, f"{url}{metadata['documentUrl']}")
+    assert status == 200 and headers.get("Content-Type", "").startswith("application/pdf")
+    assert pdf.startswith(b"%PDF-") and b"NON-PRODUCTION LOCAL TEST FIXTURE" in pdf
+    assert hashlib.sha256(pdf).hexdigest() == metadata["contentHash"]
+
+    email = "sqlite-registration-e2e@example.invalid"
+    password = "Local-E2E-Password-567!"
+    payload = registration_payload(email, metadata["documentVersionId"])
+    status, accepted = post_json(opener, f"{url}/api/v1/auth/register", payload)
+    assert status == 202, accepted
+    assert_envelope(accepted, True)
+    assert "no verification email is delivered" in accepted["data"]["message"]
+    response_has_no_sensitive_values(accepted, email, password, metadata["contentHash"])
+
+    with sqlite3.connect(runtime_path) as connection:
+        connection.row_factory = sqlite3.Row
+        user = connection.execute(
+            "SELECT UserId, Email, NormalizedEmail, DisplayName, EmailVerifiedAtUtc, IsActive "
+            "FROM iam__Users WHERE NormalizedEmail = ?",
+            (email.upper(),),
+        ).fetchone()
+        assert user and user["Email"] == email and user["IsActive"] == 1
+        assert user["EmailVerifiedAtUtc"] is None
+        credential = connection.execute(
+            "SELECT PasswordHash FROM iam__UserCredentials WHERE UserId = ?", (user["UserId"],)
+        ).fetchone()
+        encoded_hash = credential["PasswordHash"]
+        assert encoded_hash.startswith("pbkdf2-sha256$") and password not in encoded_hash
+        _, iterations, salt, digest = encoded_hash.split("$")
+        import base64
+        import hashlib as hashlib_module
+        assert hashlib_module.pbkdf2_hmac(
+            "sha256", password.encode(), base64.b64decode(salt), int(iterations), dklen=32
+        ) == base64.b64decode(digest)
+        challenge = connection.execute(
+            """
+            SELECT c.TokenHash, c.ExpiresAtUtc, p.Code
+            FROM iam__VerificationChallenges c
+            JOIN mst__VerificationPurposes p ON p.VerificationPurposeId = c.VerificationPurposeId
+            WHERE c.UserId = ?
+            """,
+            (user["UserId"],),
+        ).fetchone()
+        assert challenge and len(challenge["TokenHash"]) == 32
+        assert challenge["ExpiresAtUtc"] > datetime.now(timezone.utc).isoformat()
+        assert challenge["Code"] == "EMAIL_CONFIRMATION"
+        application = connection.execute(
+            """
+            SELECT a.ApplicationId, a.IsCurrent, a.TenantId, s.Code
+            FROM reg__RegistrationApplications a
+            JOIN mst__TenantTypes t ON t.TenantTypeId = a.TenantTypeId
+            JOIN mst__OnboardingStatuses s ON s.OnboardingStatusId = a.OnboardingStatusId
+            WHERE a.UserId = ?
+            """,
+            (user["UserId"],),
+        ).fetchone()
+        assert application and application["IsCurrent"] == 1
+        assert application["TenantId"] is None and application["Code"] == "DRAFT"
+        history = connection.execute(
+            """
+            SELECT EventCode, RequestId, CorrelationId
+            FROM reg__RegistrationApplicationHistory WHERE ApplicationId = ?
+            """,
+            (application["ApplicationId"],),
+        ).fetchone()
+        assert history and history["EventCode"] == "REGISTRATION_ACCEPTED"
+        consent = connection.execute(
+            """
+            SELECT DocumentVersionId, DocumentContentHash, ConsentPurposeCode, SourceCode,
+                   RequestId, CorrelationId
+            FROM leg__UserLegalConsents WHERE ApplicationId = ?
+            """,
+            (application["ApplicationId"],),
+        ).fetchone()
+        assert consent and consent["DocumentVersionId"] == metadata["documentVersionId"].replace("-", "")
+        assert consent["DocumentContentHash"].hex() == metadata["contentHash"]
+        assert consent["ConsentPurposeCode"] == "TERMS_AND_CONDITIONS"
+        assert consent["SourceCode"] == "PUBLIC_REGISTRATION"
+        assert consent["RequestId"] == history["RequestId"]
+        assert consent["CorrelationId"] == history["CorrelationId"]
+        audits = list(connection.execute(
+            """
+            SELECT TargetType, ChangeSummaryJson FROM aud__AuditEvents
+            WHERE RequestId = ? AND CorrelationId = ?
+            ORDER BY AuditEventId
+            """,
+            (history["RequestId"], history["CorrelationId"]),
+        ))
+        assert [row["TargetType"] for row in audits] == ["LEGAL_CONSENT", "USER"]
+        summaries = " ".join(row["ChangeSummaryJson"] or "" for row in audits)
+        assert email not in summaries and password not in summaries
+        forbidden = ("ten__Tenants", "ten__TenantMemberships", "iam__PlatformRoleAssignments",
+                     "iam__TenantRoleAssignments", "iam__AuthSessions", "iam__RefreshTokens")
+        assert all(connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0
+                   for table in forbidden)
+
+        initial_counts = counts(connection, email)
+    assert initial_counts["users"] == initial_counts["credentials"] == 1
+    assert initial_counts["challenges"] == initial_counts["applications"] == 1
+    assert initial_counts["history"] == initial_counts["consents"] == 1
+    assert initial_counts["audits"] == 2
+    assert password.encode() not in runtime_path.read_bytes()
+
+    duplicate_payload = dict(payload)
+    duplicate_payload["email"] = f"  {email.upper()}  "
+    status, duplicate = post_json(opener, f"{url}/api/v1/auth/register", duplicate_payload)
+    assert status == 202 and duplicate["data"] == accepted["data"], duplicate
+    with sqlite3.connect(runtime_path) as connection:
+        assert counts(connection, email) == initial_counts
+
+    old_id, future_id, organization_id = create_stale_terms(runtime_path, metadata["documentVersionId"])
+    for invalid_id in (old_id, future_id, organization_id):
+        status, response = post_json(
+            opener, f"{url}/api/v1/auth/register", registration_payload(
+                f"stale-{invalid_id}@example.invalid", str(uuid.UUID(invalid_id))
+            )
+        )
+        if status != 409 or response.get("error", {}).get("code") != "TERMS_VERSION_OUTDATED":
+            output_log = directory / "host-output.log"
+            host_output = output_log.read_text(errors="replace") if output_log.exists() else ""
+            raise AssertionError(f"Stale Terms rejection failed: {response}\n{host_output}")
+        response_has_no_sensitive_values(response, "stale-" + invalid_id, password)
+
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        {**registration_payload("false-terms@example.invalid", metadata["documentVersionId"]),
+         "termsAccepted": False},
+    )
+    assert status == 400, response
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        {**registration_payload("missing-terms@example.invalid", metadata["documentVersionId"]),
+         "termsDocumentVersionId": str(uuid.UUID(int=0))},
+    )
+    assert status == 400, response
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        {**registration_payload("weak-password@example.invalid", metadata["documentVersionId"]),
+         "password": "short"},
+    )
+    assert status == 400, response
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        {**registration_payload("organization@example.invalid", metadata["documentVersionId"]),
+         "registrationType": "ORGANIZATION"},
+    )
+    assert status == 400 and response["error"]["code"] == "VALIDATION_FAILED", response
+
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute(
+            """
+            UPDATE cfg__SystemConfigurations SET ConfigurationValue = 'false'
+            WHERE ConfigurationKey = 'registration.personal.enabled'
+            """
+        )
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        registration_payload("disabled-policy@example.invalid", metadata["documentVersionId"]),
+    )
+    assert status == 403 and response["error"]["code"] == "REGISTRATION_DISABLED", response
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute(
+            """
+            UPDATE cfg__SystemConfigurations SET ConfigurationValue = 'true'
+            WHERE ConfigurationKey = 'registration.personal.enabled'
+            """
+        )
+        connection.execute(
+            """
+            UPDATE cfg__SystemConfigurations SET ConfigurationValue = 'invalid'
+            WHERE ConfigurationKey = 'legal.maximum_upload_bytes'
+            """
+        )
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        registration_payload("invalid-config@example.invalid", metadata["documentVersionId"]),
+    )
+    assert status == 503 and response["error"]["code"] == "FEATURE_UNAVAILABLE", response
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute(
+            """
+            UPDATE cfg__SystemConfigurations SET ConfigurationValue = '1048576'
+            WHERE ConfigurationKey = 'legal.maximum_upload_bytes'
+            """
+        )
+        connection.execute(
+            """
+            UPDATE mst__AuditResultTypes SET IsActive = 0 WHERE Code = 'SUCCESS'
+            """
+        )
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        registration_payload("missing-master@example.invalid", metadata["documentVersionId"]),
+    )
+    assert status == 503 and response["error"]["code"] == "FEATURE_UNAVAILABLE", response
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute("UPDATE mst__AuditResultTypes SET IsActive = 1 WHERE Code = 'SUCCESS'")
+        connection.execute(
+            """
+            CREATE TRIGGER smoke_fail_registration_audit BEFORE INSERT ON aud__AuditEvents
+            WHEN NEW.TargetType = 'USER'
+            BEGIN SELECT RAISE(FAIL, 'injected late audit failure'); END
+            """
+        )
+    status, response = post_json(
+        opener, f"{url}/api/v1/auth/register",
+        registration_payload("rollback@example.invalid", metadata["documentVersionId"]),
+    )
+    assert status == 500 and response["error"]["code"] == "SERVER_ERROR", response
+    response_has_no_sensitive_values(response, "rollback@example.invalid", password, str(runtime_path))
+    with sqlite3.connect(runtime_path) as connection:
+        assert counts(connection, "rollback@example.invalid")["users"] == 0
+        connection.execute("DROP TRIGGER smoke_fail_registration_audit")
+
+    concurrent_email = "concurrent-registration@example.invalid"
+    concurrent_requests = [
+        {**registration_payload(concurrent_email, metadata["documentVersionId"]),
+         "displayName": f"Concurrent {index}"}
+        for index in range(2)
+    ]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(
+            lambda value: post_json(opener, f"{url}/api/v1/auth/register", value),
+            concurrent_requests,
+        ))
+    assert all(status == 202 for status, _ in results), results
+    assert results[0][1]["data"] == results[1][1]["data"]
+    with sqlite3.connect(runtime_path) as connection:
+        assert counts(connection, concurrent_email)["users"] == 1
+
+    with sqlite3.connect(runtime_path) as connection:
+        storage_reference = connection.execute(
+            "SELECT StorageReference FROM leg__LegalDocumentVersions WHERE DocumentVersionId = ?",
+            (metadata["documentVersionId"].replace("-", ""),),
+        ).fetchone()[0]
+    legal_file = runtime_path.parent / "legal-documents" / f"{storage_reference}.pdf"
+    original_pdf = legal_file.read_bytes()
+    legal_file.write_bytes(b"%PDF-corrupt")
+    status, response = get_json(
+        opener, f"{url}/api/v1/public/legal/terms/{metadata['documentVersionId']}/file"
+    )
+    assert status == 503 and response["error"]["code"] == "LEGAL_DOCUMENT_UNAVAILABLE", response
+    legal_file.write_bytes(original_pdf)
+
+    with sqlite3.connect(runtime_path) as connection:
+        connection.execute(
+            """
+            UPDATE leg__LegalDocumentVersions SET StorageReference = ?
+            WHERE DocumentVersionId = ?
+            """,
+            ("0" * 32, metadata["documentVersionId"].replace("-", "")),
+        )
+    status, response = get_json(
+        opener, f"{url}/api/v1/public/legal/terms/{metadata['documentVersionId']}/file"
+    )
+    assert status == 503 and response["error"]["code"] == "LEGAL_DOCUMENT_UNAVAILABLE", response
+
+
+def create_stale_terms(runtime_path: Path, current_id: str) -> tuple[str, str, str]:
+    current_id = current_id.replace("-", "")
+    with sqlite3.connect(runtime_path) as connection:
+        current = connection.execute(
+            "SELECT LegalDocumentId, Title, StorageReference, ContentHash, MimeType, FileSizeBytes "
+            "FROM leg__LegalDocumentVersions WHERE DocumentVersionId = ?",
+            (current_id,),
+        ).fetchone()
+        assert current
+        legal_document_id, title, storage_reference, content_hash, mime_type, file_size = current
+        org_id = connection.execute(
+            "SELECT TenantTypeId FROM mst__TenantTypes WHERE Code = 'ORGANIZATION'"
+        ).fetchone()[0]
+        personal_id = connection.execute(
+            "SELECT TenantTypeId FROM mst__TenantTypes WHERE Code = 'PERSONAL'"
+        ).fetchone()[0]
+        now = datetime.now(timezone.utc)
+        old_id = uuid.uuid4().hex
+        future_id = uuid.uuid4().hex
+        organization_id = uuid.uuid4().hex
+        for version_id, code, effective in (
+            (old_id, "OLD-LOCAL-TERMS", (now - timedelta(days=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z")),
+            (future_id, "FUTURE-LOCAL-TERMS", (now + timedelta(days=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z")),
+            (organization_id, "WRONG-SCOPE-LOCAL-TERMS", (now - timedelta(days=1)).isoformat(timespec="milliseconds").replace("+00:00", "Z")),
+        ):
+            connection.execute(
+                """
+                INSERT INTO leg__LegalDocumentVersions
+                    (DocumentVersionId, LegalDocumentId, VersionIdentifier, Title, EffectiveAtUtc,
+                     PublicationStatus, StorageReference, ContentHash, MimeType, FileSizeBytes,
+                     ApprovedAtUtc, PublishedAtUtc)
+                VALUES (?, ?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?, ?)
+                """,
+                (version_id, legal_document_id, code, title, effective, storage_reference,
+                 content_hash, mime_type, file_size, effective, effective),
+            )
+        connection.execute(
+            "INSERT INTO leg__LegalDocumentVersionScopes (DocumentVersionId, TenantTypeId) VALUES (?, ?)",
+            (old_id, personal_id),
+        )
+        connection.execute(
+            "INSERT INTO leg__LegalDocumentVersionScopes (DocumentVersionId, TenantTypeId) VALUES (?, ?)",
+            (future_id, personal_id),
+        )
+        connection.execute(
+            "INSERT INTO leg__LegalDocumentVersionScopes (DocumentVersionId, TenantTypeId) VALUES (?, ?)",
+            (organization_id, org_id),
+        )
+    return old_id, future_id, organization_id
+
+
 def main() -> int:
     assert API_DLL.is_file(), f"Build the API before running this smoke test: {API_DLL}"
     with tempfile.TemporaryDirectory(prefix="klop-sqlite-api-smoke-") as temporary_directory:
         directory = Path(temporary_directory)
-        runtime_path = directory / "KlopPlatform.db"
+        runtime_directory = directory / "runtime"
+        runtime_directory.mkdir()
+        runtime_path = runtime_directory / "KlopPlatform.db"
         provision(runtime_path)
 
         for suffix in ("-wal", "-shm", "-journal"):
@@ -367,6 +808,49 @@ def main() -> int:
             time.sleep(0.2)
             assert sql_trap.count == 0, "SQLite startup attempted SQL Server network I/O."
             assert smtp_trap.count == 0, "SQLite API attempted SMTP network I/O."
+
+            registration_directory = directory / "registration"
+            registration_runtime_directory = registration_directory / "runtime"
+            registration_runtime_directory.mkdir(parents=True)
+            registration_runtime_path = registration_runtime_directory / "KlopPlatform.db"
+            provision(registration_runtime_path)
+            setup_personal_registration(registration_runtime_path)
+            with sqlite3.connect(registration_runtime_path) as connection:
+                for key, value in (
+                    ("security.auth_requests_per_minute", "120"),
+                    ("smtp.host", "127.0.0.1"),
+                    ("smtp.port", str(smtp_trap.port)),
+                ):
+                    updated = connection.execute(
+                        """
+                        UPDATE cfg__SystemConfigurations
+                        SET ConfigurationValue = ?
+                        WHERE ConfigurationKey = ?
+                        """,
+                        (value, key),
+                    )
+                    assert updated.rowcount == 1
+            registration_env = make_environment(
+                registration_runtime_path,
+                "Development",
+                registration_directory,
+                sql_trap.port,
+                **{
+                    "Database__SQLite__Path": str(registration_runtime_path),
+                    "LegalDocuments__StorageRoot": str(
+                        registration_runtime_directory / "legal-documents"
+                    ),
+                },
+            )
+            smoke_host(
+                registration_runtime_path,
+                registration_env,
+                registration_directory,
+                registration_enabled=True,
+            )
+            time.sleep(0.2)
+            assert sql_trap.count == 0, "SQLite registration attempted SQL Server network I/O."
+            assert smtp_trap.count == 0, "SQLite registration attempted SMTP network I/O."
         finally:
             sql_trap.close()
             smtp_trap.close()

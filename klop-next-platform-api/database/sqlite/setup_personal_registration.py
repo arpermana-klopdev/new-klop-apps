@@ -79,14 +79,40 @@ def validate_runtime(path: Path) -> int:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version not in (120, RUNTIME_VERSION):
             raise ValueError("runtime-version-invalid")
-        if version == RUNTIME_VERSION:
-            metadata = dict(connection.execute(
-                "SELECT Key, Value FROM runtime__Metadata"
-            ))
-            if metadata.get("runtime_recipe") != RUNTIME_RECIPE or metadata.get(
-                "runtime_source_sha256"
-            ) != SOURCE_SHA256:
-                raise ValueError("runtime-provenance-invalid")
+        metadata = dict(connection.execute("SELECT Key, Value FROM runtime__Metadata"))
+        expected_recipe = RUNTIME_RECIPE if version == RUNTIME_VERSION else "sqlite-provisioner-v1.2"
+        if metadata.get("runtime_recipe") != expected_recipe or metadata.get(
+            "runtime_source_sha256"
+        ) != SOURCE_SHA256:
+            raise ValueError("runtime-provenance-invalid")
+        if version == 120:
+            if connection.execute(
+                """
+                SELECT COUNT(*) FROM cfg__SystemConfigurations
+                WHERE (ConfigurationKey = 'registration.personal.enabled'
+                       AND ConfigurationValue = 'false' AND IsActive = 1
+                       AND ValueType = 'BOOLEAN' AND StorageType = 'PLAIN')
+                   OR (ConfigurationKey = 'registration.organization.enabled'
+                       AND ConfigurationValue = 'false' AND IsActive = 1
+                       AND ValueType = 'BOOLEAN' AND StorageType = 'PLAIN')
+                   OR (ConfigurationKey = 'registration.legal_consent_enforcement'
+                       AND ConfigurationValue = 'true' AND IsActive = 1
+                       AND ValueType = 'BOOLEAN' AND StorageType = 'PLAIN')
+                """
+            ).fetchone()[0] != 3:
+                raise ValueError("runtime-policy-invalid")
+            for table in (
+                "iam__Users", "iam__UserCredentials", "iam__ExternalIdentities",
+                "iam__VerificationChallenges", "iam__PlatformRoleAssignments",
+                "iam__TenantRoleAssignments", "iam__AuthSessions", "iam__RefreshTokens",
+                "ten__Tenants", "ten__Organizations", "ten__TenantMemberships",
+                "reg__RegistrationApplications", "reg__RegistrationApplicationHistory",
+                "leg__LegalDocuments", "leg__LegalDocumentVersions",
+                "leg__LegalDocumentVersionScopes", "leg__UserLegalConsents",
+                "aud__AuditEvents", "aud__BusinessEvents", "aud__SecurityEvents",
+            ):
+                if connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] != 0:
+                    raise ValueError("runtime-has-existing-data")
         return version
 
 
@@ -183,19 +209,7 @@ def install_maximum_upload_setting(connection: sqlite3.Connection) -> None:
             (str(MAXIMUM_UPLOAD_BYTES), str(MAXIMUM_UPLOAD_BYTES)),
         )
         return
-    if existing != ("INTEGER", "PLAIN"):
-        raise ValueError("runtime-setting-contract-invalid")
-    connection.execute(
-        """
-        UPDATE cfg__SystemConfigurations
-        SET ConfigurationValue = ?, IsActive = 1,
-            UpdatedAtUtc = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-            UpdatedByUserId = NULL, RowVersion = randomblob(8)
-        WHERE ConfigurationKey = 'legal.maximum_upload_bytes'
-          AND ValueType = 'INTEGER' AND StorageType = 'PLAIN'
-        """,
-        (str(MAXIMUM_UPLOAD_BYTES),),
-    )
+    raise ValueError("runtime-setting-already-exists")
 
 
 def verify_existing(path: Path, storage: Path) -> None:
@@ -305,17 +319,29 @@ def setup(path: Path) -> None:
                 for key in ("registration.personal.enabled", "registration.organization.enabled",
                             "registration.legal_consent_enforcement"):
                     require_typed_setting(connection, key, "BOOLEAN")
+                if connection.execute(
+                    """
+                    SELECT COUNT(*) FROM cfg__SystemConfigurations
+                    WHERE (ConfigurationKey = 'registration.personal.enabled'
+                           AND ConfigurationValue = 'false' AND IsActive = 1)
+                       OR (ConfigurationKey = 'registration.organization.enabled'
+                           AND ConfigurationValue = 'false' AND IsActive = 1)
+                       OR (ConfigurationKey = 'registration.legal_consent_enforcement'
+                           AND ConfigurationValue = 'true' AND IsActive = 1)
+                    """
+                ).fetchone()[0] != 3:
+                    raise ValueError("runtime-policy-invalid")
 
-                connection.execute(
-                    "CREATE TABLE runtime__Metadata (Key TEXT PRIMARY KEY NOT NULL, Value TEXT NOT NULL)"
+                updated = connection.execute(
+                    "UPDATE runtime__Metadata SET Value = ? WHERE Key = 'runtime_recipe'",
+                    (RUNTIME_RECIPE,),
                 )
-                connection.executemany(
-                    "INSERT INTO runtime__Metadata (Key, Value) VALUES (?, ?)",
-                    [
-                        ("runtime_recipe", RUNTIME_RECIPE),
-                        ("runtime_source_sha256", SOURCE_SHA256),
-                    ],
-                )
+                if updated.rowcount != 1:
+                    raise ValueError("runtime-provenance-invalid")
+                if connection.execute(
+                    "SELECT Value FROM runtime__Metadata WHERE Key = 'runtime_source_sha256'"
+                ).fetchone() != (SOURCE_SHA256,):
+                    raise ValueError("runtime-provenance-invalid")
                 install_maximum_upload_setting(connection)
                 connection.execute(
                     """
