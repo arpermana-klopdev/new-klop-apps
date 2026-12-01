@@ -1,4 +1,5 @@
 using System.Data;
+using System.Reflection;
 using Dapper;
 using KLOP.Core.Application.Abstractions.Persistence;
 using KLOP.Core.Application.Features.Identity;
@@ -25,8 +26,8 @@ public sealed class SqliteFoundationTests
             await connection.OpenAsync();
             Assert.Equal(1, await connection.ExecuteScalarAsync<int>("PRAGMA foreign_keys"));
             Assert.Equal("ok", await connection.ExecuteScalarAsync<string>("PRAGMA integrity_check"));
-            Assert.Equal(1, await connection.ExecuteScalarAsync<int>("PRAGMA user_version"));
-            Assert.Equal(18, await connection.ExecuteScalarAsync<int>(
+            Assert.Equal(2, await connection.ExecuteScalarAsync<int>("PRAGMA user_version"));
+            Assert.Equal(28, await connection.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"));
             Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM iam_ApiKeys"));
             Assert.Equal(
@@ -34,6 +35,7 @@ public sealed class SqliteFoundationTests
                 (await connection.QueryAsync<string>(
                     "SELECT EnvironmentCode FROM mst_Environments ORDER BY EnvironmentCode")).ToArray());
             Assert.Empty(await connection.QueryAsync("PRAGMA foreign_key_check"));
+            Assert.Equal(10, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM mst_DocumentTypes"));
 
             await using var invalidAccountInsert = connection.CreateCommand();
             invalidAccountInsert.CommandText = """
@@ -43,6 +45,72 @@ public sealed class SqliteFoundationTests
                 """;
             await Assert.ThrowsAsync<SqliteException>(
                 () => invalidAccountInsert.ExecuteNonQueryAsync());
+        }
+        finally
+        {
+            DeleteTemporaryDatabase(databasePath);
+        }
+    }
+
+    [Fact]
+    public async Task UpgradesV1DatabaseAndRerunsVersionedSeedsIdempotently()
+    {
+        var databasePath = CreateTemporaryPath();
+        try
+        {
+            var (connectionFactory, initializer) = CreateInfrastructure(databasePath);
+            await using (var connection = connectionFactory.CreateConnection())
+            {
+                await connection.OpenAsync();
+                foreach (var resourceName in typeof(SqliteDatabaseInitializer).Assembly.GetManifestResourceNames()
+                             .Where(name => name.EndsWith(
+                                 "Schema.001_foundation.sql",
+                                 StringComparison.Ordinal)
+                                 || name.EndsWith("Seeds.001_foundation.sql", StringComparison.Ordinal))
+                             .Order(StringComparer.Ordinal))
+                {
+                    await using var stream = typeof(SqliteDatabaseInitializer).Assembly
+                        .GetManifestResourceStream(resourceName)!;
+                    using var reader = new StreamReader(stream);
+                    await connection.ExecuteAsync(await reader.ReadToEndAsync());
+                }
+
+                Assert.Equal(1, await connection.ExecuteScalarAsync<int>("PRAGMA user_version"));
+            }
+
+            await initializer.InitializeAsync(default);
+            await initializer.InitializeAsync(default);
+
+            await using var migrated = connectionFactory.CreateConnection();
+            await migrated.OpenAsync();
+            Assert.Equal(2, await migrated.ExecuteScalarAsync<int>("PRAGMA user_version"));
+            Assert.Equal(10, await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM mst_DocumentTypes"));
+            Assert.Equal(6, await migrated.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM iam_Permissions WHERE PermissionCode LIKE 'document.%'"));
+            Assert.Equal(28, await migrated.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"));
+            Assert.Empty(await migrated.QueryAsync("PRAGMA foreign_key_check"));
+        }
+        finally
+        {
+            DeleteTemporaryDatabase(databasePath);
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentInitializationIsSafeAndLeavesSchemaAtLatestVersion()
+    {
+        var databasePath = CreateTemporaryPath();
+        try
+        {
+            var (connectionFactory, initializer) = CreateInfrastructure(databasePath);
+            await Task.WhenAll(initializer.InitializeAsync(default), initializer.InitializeAsync(default));
+
+            await using var connection = connectionFactory.CreateConnection();
+            await connection.OpenAsync();
+            Assert.Equal(2, await connection.ExecuteScalarAsync<int>("PRAGMA user_version"));
+            Assert.Empty(await connection.QueryAsync("PRAGMA foreign_key_check"));
+            Assert.Equal(10, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM mst_DocumentTypes"));
         }
         finally
         {
