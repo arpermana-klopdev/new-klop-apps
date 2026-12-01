@@ -4,56 +4,6 @@ using Microsoft.Data.SqlClient;
 
 namespace KLOP.Platform.Api.Endpoints.RolePermissionMatrix;
 
-public static class RolePermissionMatrixEndpoints
-{
-    public static void MapRolePermissionMatrixEndpoints(RouteGroupBuilder api)
-    {
-        var matrix = api.MapGroup("/platform/role-permissions")
-            .RequireAuthorization()
-            .WithTags("Platform Role & Permission Matrix");
-
-        matrix.MapGet("/access", RolePermissionMatrixHandlers.Access)
-            .WithSummary("Get the caller's effective matrix access capabilities")
-            .Produces<ApiEnvelope<RolePermissionMatrixAccessResponse>>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        matrix.MapGet("/matrix", RolePermissionMatrixHandlers.Get)
-            .RequirePlatformPermission(RolePermissionMatrixPermissions.Read)
-            .WithSummary("Load the database-backed unified role and permission matrix")
-            .Produces<ApiEnvelope<RolePermissionMatrixResponse>>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        matrix.MapGet("/history", RolePermissionMatrixHandlers.History)
-            .RequirePlatformPermission(RolePermissionMatrixPermissions.Read)
-            .WithSummary("View permission grant change history")
-            .Produces<ApiEnvelope<IReadOnlyList<RolePermissionMatrixHistoryEntry>>>()
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
-
-        matrix.MapPost("/changes/validate", RolePermissionMatrixHandlers.Validate)
-            .RequirePlatformPermission(RolePermissionMatrixPermissions.Update)
-            .WithSummary("Validate a proposed role permission batch without applying it")
-            .Produces<ApiEnvelope<RolePermissionMatrixValidationResponse>>()
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
-
-        matrix.MapPost("/changes", RolePermissionMatrixHandlers.Save)
-            .RequirePlatformPermission(RolePermissionMatrixPermissions.Update)
-            .WithSummary("Atomically save a validated role permission batch")
-            .Produces<ApiEnvelope<RolePermissionMatrixSaveResponse>>()
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status409Conflict);
-    }
-}
-
 public static class RolePermissionMatrixHandlers
 {
     public static async Task<IResult> Access(
