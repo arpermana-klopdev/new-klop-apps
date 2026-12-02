@@ -1,6 +1,6 @@
 # KLOP CORE API
 
-**KLOP CORE FOUNDATION v1.0 — DRAFT / REVIEW REQUIRED**
+**KLOP CORE IMPLEMENTATION v1.1 — DRAFT / OWNER REVIEW REQUIRED**
 
 An independent .NET 10 Controller-based service foundation for KLOP CORE. The
 solution is contained in this `klop-core-api` folder; its HTTP service assembly
@@ -10,17 +10,23 @@ Platform API.
 ## Status
 
 Implemented: Clean Architecture project boundaries, controller routing, static
-service API-key authentication, database-backed permission checks, Development
-SQLite initialization, parameterized named queries, SQL Server Stored Procedure
-call contracts, basic configuration metadata, ProblemDetails, correlation IDs,
-safe Serilog console request events, bounded Development SQLite operational
-logs, append-only audit/security records, tests, and an offline SQLite design
-snapshot.
+service API-key authentication, database-backed permission checks, additive
+SQLite v2 migration, verified Platform identity assertions, tenant-scoped
+document groups, private multiple-PDF uploads, immutable versions, per-version
+review, scoped configuration, private local storage, and an S3 adapter. Upload,
+version, and review operations do not create processing jobs.
 
-Proposed/HOLD: Production SQL Server connectivity and deployment, production
-credentials, SQL Server schema/procedure execution, administrative APIs, log
-retention, migrations, OTLP export, and all business processing components.
-This is not Production Ready and is not FROZEN.
+Future/HOLD: Manual Run/job APIs and worker, OCR/AI, canonical invoice
+validation, Excel output, Azure integrations, Production SQL Server
+connectivity/deployment, log retention, and OTLP export. SQL Server remains
+HOLD; no live cloud call or credential is used. This is not Production Ready
+and is not FROZEN.
+
+The revised scope is documented in the
+[implementation audit](docs/CORE_01_AUDIT_AND_JOB_CONTRACT.md), the
+[implemented document-management OpenAPI](docs/openapi/document-management-v1.yaml),
+the [future manual Run contract](docs/openapi/document-jobs-v1.yaml), and the
+[migration, ERD, dictionary and UAT guide](docs/DOCUMENT_MANAGEMENT_V1_1.md).
 
 ## Prerequisites
 
@@ -44,7 +50,9 @@ pwsh -NoLogo -NoProfile -File .\scripts\validate-database.ps1
 
 The Development API initializes `src/KLOP.Core.Api/App_Data/KlopCoreDB.db`;
 the ignored runtime database is separate from the committed
-`database/studio/KlopCoreDB.db` design snapshot. Start the API once, stop it,
+`database/studio/KlopCoreDB.db` design snapshot. The Studio builder rebuilds
+the historical v1 snapshot from the `001_foundation.sql` schema and seeds;
+the runtime initializer also applies later migrations. Start the API once, stop it,
 then provision a synthetic local credential. Development operational request
 logs are enabled by `KlopCore:Logging:DatabaseEnabled` in
 `appsettings.Development.json`; the shared default is disabled and Production
@@ -75,6 +83,20 @@ not exposed. Production service credentials must be provisioned independently.
 - `GET /api/v1/system/version`
 - `GET /api/v1/service-accounts/me`
 - `GET /api/v1/configurations?page=1&pageSize=50`
+
+## Document-management APIs
+
+The MVC APIs under `/api/v1/document-types`, `/api/v1/document-groups`,
+`/api/v1/documents`, and `/api/v1/document-configurations` require both a
+service API key with the exact database-backed permission and a verified
+Platform identity assertion. The Platform remains the only browser-facing
+gateway. See the OpenAPI contract and UAT guide for upload limits, version
+review, configuration versioning, and setup.
+
+There is deliberately no Run/job endpoint, worker dispatch, OCR, or AI. A
+future manual Run must select an exact approved document version, authorize the
+actor, pin applicable configuration and idempotency, and commit its job and
+outbox before returning 202. The separate job OpenAPI is design-only.
 
 All routes require service authentication. Sensitive configuration values,
 credential hashes, and operational database details are not returned. Swagger

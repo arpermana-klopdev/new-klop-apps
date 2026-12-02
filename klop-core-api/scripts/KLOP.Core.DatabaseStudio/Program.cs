@@ -33,10 +33,21 @@ switch (args[0])
             }
         }
 
-        await new SqliteDatabaseInitializer(options, connectionFactory).InitializeAsync(default);
         await using (var connection = connectionFactory.CreateConnection())
         {
             await connection.OpenAsync();
+            await using (var transaction = await connection.BeginTransactionAsync())
+            {
+                foreach (var directoryName in new[] { "schema", "seeds" })
+                {
+                    var script = await File.ReadAllTextAsync(
+                        Path.Combine(databaseDirectory, directoryName, "001_foundation.sql"));
+                    await connection.ExecuteAsync(script, transaction: transaction);
+                }
+
+                await transaction.CommitAsync();
+            }
+
             await connection.ExecuteAsync("VACUUM");
         }
 
@@ -48,7 +59,8 @@ switch (args[0])
         foreach (var directoryName in new[] { "schema", "seeds", "queries" })
         {
             var sourceDirectory = Path.Combine(databaseDirectory, directoryName);
-            foreach (var sourceFile in Directory.GetFiles(sourceDirectory, "*.sql").Order(StringComparer.Ordinal))
+            var searchPattern = directoryName == "queries" ? "*.sql" : "001_foundation.sql";
+            foreach (var sourceFile in Directory.GetFiles(sourceDirectory, searchPattern).Order(StringComparer.Ordinal))
             {
                 var relativePath = Path.GetRelativePath(projectRoot, sourceFile).Replace('\\', '/');
                 files[relativePath] = await ComputeSha256Async(sourceFile);

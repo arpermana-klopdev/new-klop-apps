@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: KLOP CORE Future Manual Document Run
+  version: 1.1.0
+  description: >-
+    Design-only contract for a future, explicit user-triggered processing run.
+    No Run route, job/outbox schema, worker, OCR, AI, canonical invoice or
+    generated output is implemented. Uploading, creating a version, or
+    approving a version never starts processing. Any later implementation
+    requires separate approval and tests.
+servers:
+  - url: /
+    description: Relative to the private Core service base URL.
+security:
+  - CoreServiceKey: []
+    PlatformIdentityAssertion: []
+paths:
+  /api/v1/documents/{documentId}/versions/{versionNumber}/runs:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - $ref: "#/components/parameters/VersionNumber"
+    post:
+      operationId: runApprovedDocumentVersion
+      summary: Manually start processing for one exact approved version
+      x-required-permission: document.run
+      description: >-
+        This is a future manual action, not an upload/review side effect.
+        The service must verify that the exact immutable version belongs to
+        the assertion-derived tenant and has APPROVED review status; authorize
+        the actor; pin the effective policy, processing profile and all
+        applicable model/prompt/schema/validation/template/mapping versions;
+        and commit the job, initial transition, scoped idempotency record,
+        audit event and outbox row durably before returning 202. The request
+        cannot supply tenant or actor identity. Worker delivery is at least
+        once, not exactly once.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunRequest"
+            example:
+              processingProfile: invoice-mvp-v1
+      responses:
+        "202":
+          description: A run was durably committed and can be polled.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunAccepted"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422":
+          description: Exact document version is not approved or is unsupported.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/document-runs/{runId}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getDocumentRun
+      summary: Read a run in the verified tenant
+      x-required-permission: document.run.read
+      responses:
+        "200":
+          description: Tenant-scoped run state and safe output metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunStatus"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Run is unknown or belongs to another tenant.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/document-runs/{runId}/output:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: downloadPrivateRunOutput
+      summary: Download a private output after a completed run
+      x-required-permission: document-output.read
+      description: >-
+        Rechecks tenant ownership and permission. A private reference is an
+        opaque identifier, not a bearer capability; no public object URL or
+        storage path is returned.
+      responses:
+        "200":
+          description: Private generated output.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "private, no-store" }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    CoreServiceKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Existing service API key; never expose to a browser.
+    PlatformIdentityAssertion:
+      type: apiKey
+      in: header
+      name: X-Klop-Platform-Identity
+      description: Signed Platform assertion verified and bound to the service key.
+  parameters:
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    VersionNumber:
+      name: versionNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Scoped by verified tenant, actor and operation; same fingerprint replays, mismatch returns 409.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  schemas:
+    RunRequest:
+      type: object
+      additionalProperties: false
+      required: [processingProfile]
+      properties:
+        processingProfile:
+          type: string
+          description: Name only; server resolves and pins a published profile version.
+          minLength: 1
+          maxLength: 64
+    RunAccepted:
+      type: object
+      additionalProperties: false
+      required: [runId, status, statusUrl, acceptedAtUtc]
+      properties:
+        runId: { type: string }
+        status: { type: string, const: QUEUED }
+        statusUrl: { type: string, format: uri-reference }
+        acceptedAtUtc: { type: string, format: date-time }
+    RunStatus:
+      type: object
+      additionalProperties: false
+      required: [runId, documentId, documentVersionId, status, attemptCount, createdAtUtc, updatedAtUtc]
+      properties:
+        runId: { type: string }
+        documentId: { type: string }
+        documentVersionId: { type: string }
+        status:
+          type: string
+          enum: [QUEUED, RUNNING, WAITING_RETRY, REVIEW_REQUIRED, COMPLETED, FAILED]
+        attemptCount: { type: integer, minimum: 0 }
+        retryAfterUtc: { type: [string, "null"], format: date-time }
+        errorCode: { type: [string, "null"], maxLength: 64 }
+        configurationSnapshot:
+          type: object
+          additionalProperties: { type: string, maxLength: 128 }
+        outputAvailable: { type: boolean }
+        createdAtUtc: { type: string, format: date-time }
+        updatedAtUtc: { type: string, format: date-time }
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        type: { type: string, maxLength: 256 }
+        title: { type: string, maxLength: 128 }
+        status: { type: integer }
+        code: { type: string, maxLength: 64 }
+  responses:
+    BadRequest:
+      description: Invalid or malformed request; bounded sanitized details.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing or invalid service key or Platform assertion.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Authenticated caller lacks the required permission.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Resource is unknown or outside the verified tenant.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: Idempotency key conflict or state changed.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unavailable:
+      description: Required durable storage or processing dependency unavailable.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }

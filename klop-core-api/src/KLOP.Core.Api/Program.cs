@@ -3,6 +3,7 @@ using KLOP.Core.Api.Exceptions;
 using KLOP.Core.Api.Extensions;
 using KLOP.Core.Api.Logging;
 using KLOP.Core.Api.Middleware;
+using KLOP.Core.Api.Filters;
 using KLOP.Core.Application.Abstractions.Configuration;
 using KLOP.Core.Application.Abstractions.Security;
 using KLOP.Core.Application.Features.Configuration;
@@ -46,12 +47,19 @@ else
 }
 
 builder.Services.AddControllers();
+builder.Services.AddScoped<DocumentAuditActionFilter>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
 builder.Services.AddSingleton<IApiKeyAuthenticator, ApiKeyAuthenticator>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IPlatformIdentityAssertionVerifier, PlatformIdentityAssertionVerifier>();
+builder.Services.AddScoped<IClaimsTransformation, PlatformIdentityClaimsTransformation>();
 builder.Services.AddScoped<IConfigurationCatalog, ConfigurationCatalog>();
 builder.Services.AddCoreAuthorization();
-builder.Services.AddCoreInfrastructure(builder.Configuration, builder.Environment.ContentRootPath);
+builder.Services.AddCoreInfrastructure(
+    builder.Configuration,
+    builder.Environment.ContentRootPath,
+    builder.Environment.EnvironmentName);
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo

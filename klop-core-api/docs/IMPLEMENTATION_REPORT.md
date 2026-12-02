@@ -1,6 +1,14 @@
 # Implementation report
 
-**KLOP CORE FOUNDATION v1.0 — DRAFT / REVIEW REQUIRED**
+**KLOP CORE document-management v1.1 — DRAFT / OWNER REVIEW REQUIRED**
+
+The original foundation audit remains the baseline record. Owner-approved v1.1
+adds working document intake, grouping, immutable versions, per-version review,
+private storage and scoped configuration under `klop-core-api/`. Upload,
+approval and version creation do not create or dispatch processing jobs. The
+separate Run contract is future-only; no job, outbox, OCR/AI or invoice output
+pipeline is enabled. Detailed routes, migration design, trust boundaries and
+local UAT guidance are in `DOCUMENT_MANAGEMENT_V1_1.md`.
 
 ## Reconciled foundation
 
@@ -61,6 +69,14 @@ incident cannot be attributed to one root cause. Inspection found the workflow
 watched and executed paths under `klop-core/` instead of `klop-core-api/`, and
 the Gitleaks `run:` scalar was invalid YAML. Local validation and later
 repository CI outcomes are recorded in `VALIDATION_REPORT.md`.
+
+The v1.1 implementation is verified by the Release build and all 44 Core tests
+recorded in `VALIDATION_REPORT.md`, including migration-backed document
+management, multi-item partial uploads, idempotency, version/review isolation,
+tenant scoping and absence of processing-job tables. The architecture validator
+passes with abstract controller helpers excluded from its controller-only
+attribute-route check. Both OpenAPI YAML documents parse locally. Remote CI is
+not a pass: the latest available Core run is `action_required` with zero jobs.
 
 ## Known gaps and HOLD items
 

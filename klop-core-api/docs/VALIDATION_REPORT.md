@@ -1,24 +1,23 @@
 # Validation report
 
-**KLOP CORE FOUNDATION v1.0 — DRAFT / REVIEW REQUIRED**
+**KLOP CORE document-management v1.1 — DRAFT / OWNER REVIEW REQUIRED**
 
-Local validation ran on Linux. The .NET commands were run from a temporary
-directory containing a temporary `global.json` with SDK `10.0.404` pinned;
-`$repo` was `/home/runner/work/new-klop-apps/new-klop-apps` and `$tmp` was
-created with `mktemp -d`. The directory was entered before invoking `dotnet`,
-so it selected the temporary SDK pin. For the SQLite commands, `$tmp/database`
-was populated with `$repo/klop-core-api/database/sqlite`. Other paths below
-are relative to that repository root. No live SQL Server, external service,
-SMTP, production credential, deployment, or real tenant data was used.
+Local validation ran on Linux in
+`/home/runner/work/new-klop-apps/new-klop-apps`. Earlier foundation database
+builder commands used a temporary project root and SDK pin as documented
+below; the v1.1 Release build, tests and architecture check ran in the current
+repository checkout. No live SQL Server, external service, SMTP, production
+credential, deployment, or real tenant data was used.
 
 ## Local commands and results
 
 | Command | Result |
 |---|---|
 | `dotnet restore "$repo/klop-core-api/KLOP.Core.sln"` | Passed; dependencies restored with .NET SDK 10.0.404. |
-| `dotnet build "$repo/klop-core-api/KLOP.Core.sln" --configuration Release --no-restore` | Passed; 0 warnings, 0 errors. |
-| `dotnet test "$repo/klop-core-api/KLOP.Core.sln" --configuration Release --no-build` | Passed; 16 unit tests and 18 integration tests, 34 total, 0 failed. |
-| `pwsh -NoLogo -NoProfile -File klop-core-api/scripts/validate-architecture.ps1` | Passed dependency direction, controller registration, attribute routing, forbidden route methods, and `MapPath` checks. |
+| `dotnet build /home/runner/work/new-klop-apps/new-klop-apps/klop-core-api/KLOP.Core.sln --configuration Release` | Passed; 0 warnings, 0 errors. |
+| `dotnet test /home/runner/work/new-klop-apps/new-klop-apps/klop-core-api/KLOP.Core.sln --configuration Release --no-build` | Passed; 20 unit tests and 24 integration tests, 44 total, 0 failed. |
+| `pwsh -NoLogo -NoProfile -File /home/runner/work/new-klop-apps/new-klop-apps/klop-core-api/scripts/validate-architecture.ps1` | Passed dependency direction, controller registration, attribute routing, forbidden route methods, and `MapPath` checks. Abstract shared controller helpers are not concrete routed controllers. |
+| PyYAML `BaseLoader` parse of `klop-core-api/docs/openapi/*.yaml` | Passed; both draft OpenAPI 3.1 files parse. The implemented document-management spec has 17 paths; the manual Run spec is future-only and not a deployed route. |
 | `dotnet run --project "$repo/klop-core-api/scripts/KLOP.Core.DatabaseStudio/KLOP.Core.DatabaseStudio.csproj" --configuration Release --no-build -- build "$tmp"` and the same command with `validate "$tmp"` | Passed against a temporary project root containing `database/sqlite`; `integrity=ok`, 0 foreign-key violations, schema version 1, 18 tables, 2 synthetic service accounts, 0 API keys. |
 | PyYAML `BaseLoader` parse of `.github/workflows/klop-core-ci.yml` | Passed; expected triggers/jobs/permissions parsed, no deployment step. `actionlint` is not installed. |
 | Runtime secret scan of changed/created files | Passed; no secrets detected. Gitleaks workflow installation/execution was not run locally. |
@@ -45,8 +44,9 @@ from the current SQL/source files while retaining the historical database
 checksum. The generated database differs at the byte level because its stored
 SQLite schema SQL uses LF line endings, while the historical artifact stores CRLF.
 After normalizing only those line endings, all 28 schema objects and every row
-in all 18 tables match. There is no semantic schema/data diff and no schema
-adjustment was made. Source-file manifest hashes match; CI rebuilds in a
+in all 18 tables match. There is no semantic schema/data diff in the Studio v1
+artifact comparison; the separate runtime SQLite v2 migration is additive and
+does not change this snapshot. Source-file manifest hashes match; CI rebuilds in a
 temporary directory, validates the regenerated database, compares its
 schema/data and source manifest, and checks that no tracked source or historical
 artifact changed.
@@ -62,6 +62,16 @@ that malicious correlation IDs, query strings, API-key/auth headers, request
 paths, and exception text do not enter persisted request logs; they also verify
 bounded drop behavior, failure isolation, and shutdown draining.
 
+The document-management integration tests additionally cover additive v1-to-v2
+and fresh migration behavior, upload idempotency and per-item partial failure,
+duplicate detection, group membership and optimistic concurrency,
+cross-tenant isolation, immutable version/review history, scoped configuration
+publishing, and the absence of job/outbox tables after uploads and reviews.
+Local storage tests check private references and content hashes; the S3
+adapter is tested through its in-memory client seam, with no live cloud call.
+The historical Studio v1 snapshot SHA-256 remains
+`e5c494f90d02e284ea85419a9322fab214d48db386bfbbc6919c20e49d35b96f`.
+
 ## GitHub CI evidence and limitations
 
 Foundation CORE CI run `46411890574` failed with zero jobs. GitHub reported no
@@ -70,11 +80,12 @@ wrong `klop-core/` paths and malformed quoting in the workflow's Gitleaks
 command. The corrected workflow uses `ubuntu-latest`, `actions/setup-dotnet`
 for .NET 10, read-only `contents` permission, and has no deployment step.
 
-Local YAML validation passed, but GitHub execution of this change remains
-subject to repository Actions approval. The final-head KLOP CORE CI push run
-`46418387745` for `05a28c9de617213f8ede45f9e6d3f7fdd8f7dec3` is
-`action_required` and created zero jobs; no remote job outcome is available
-until the owner approves Actions. The earlier push run `46416359620` also
-created zero jobs and has no failed-job logs, so it does not identify a code or
-workflow failure. SQL Server procedure execution, Production behavior,
-HTTPS/private-network enforcement, OTLP export, and deployment were not tested.
+Local YAML validation passed, but GitHub execution remains subject to repository
+Actions approval. The latest available KLOP CORE CI run when this report was
+updated is `46709600909` for commit `c908e1bc5d035e0320fb82d35e5fd1a0a3aed5f8`
+(PR #32). Its conclusion is `action_required`, with zero jobs; the GitHub job
+log endpoint reports “No failed jobs found” and `total_jobs=0`. This is neither
+a remote pass nor evidence of a code failure. No remote CI result is available
+for any subsequent PR changes yet. SQL Server procedure execution,
+Production behavior, HTTPS/private-network enforcement, OTLP export, and
+deployment were not tested.
