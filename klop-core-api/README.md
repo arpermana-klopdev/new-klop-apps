@@ -50,7 +50,9 @@ pwsh -NoLogo -NoProfile -File .\scripts\validate-database.ps1
 
 The Development API initializes `src/KLOP.Core.Api/App_Data/KlopCoreDB.db`;
 the ignored runtime database is separate from the committed
-`database/studio/KlopCoreDB.db` design snapshot. Start the API once, stop it,
+`database/studio/KlopCoreDB.db` design snapshot. The Studio builder rebuilds
+the historical v1 snapshot from the `001_foundation.sql` schema and seeds;
+the runtime initializer also applies later migrations. Start the API once, stop it,
 then provision a synthetic local credential. Development operational request
 logs are enabled by `KlopCore:Logging:DatabaseEnabled` in
 `appsettings.Development.json`; the shared default is disabled and Production
