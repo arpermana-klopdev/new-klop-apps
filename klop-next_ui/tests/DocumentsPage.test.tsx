@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
 import { DocumentsPage } from "../src/features/documents/DocumentsPage";
 import {
@@ -9,6 +9,10 @@ import {
 } from "../src/features/documents/api";
 
 describe("DocumentsPage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     vi.spyOn(api, "request").mockResolvedValue({ data: {} });
   });
@@ -52,8 +56,11 @@ describe("DocumentsPage", () => {
   it("keeps every production adapter operation explicitly unavailable without making HTTP calls", async () => {
     const file = new File(["test"], "sample.pdf", { type: "application/pdf" });
     const calls = [
+      () => unavailableDocumentManagementApi.getCapabilities("tenant"),
+      () => unavailableDocumentManagementApi.getDocumentTypes("tenant"),
       () => unavailableDocumentManagementApi.listDocuments("tenant"),
       () => unavailableDocumentManagementApi.getDocument("tenant", "document"),
+      () => unavailableDocumentManagementApi.getGroup("tenant", "group"),
       () => unavailableDocumentManagementApi.getUploadPolicy("tenant"),
       () => unavailableDocumentManagementApi.uploadDocuments("tenant", {
         files: [file],
@@ -68,7 +75,9 @@ describe("DocumentsPage", () => {
       () => unavailableDocumentManagementApi.decideReview("tenant", "version", "APPROVE", "reason"),
     ];
 
-    expect(documentManagementOperations).toHaveLength(7);
+    expect(documentManagementOperations).toHaveLength(8);
+    await expect(unavailableDocumentManagementApi.listDocuments("tenant"))
+      .rejects.toMatchObject({ status: 503, code: "PLATFORM_DOCUMENT_GATEWAY_UNAVAILABLE" });
     for (const call of calls) {
       await expect(call()).rejects.toBeInstanceOf(DocumentManagementUnavailableError);
     }

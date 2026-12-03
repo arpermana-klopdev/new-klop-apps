@@ -26,6 +26,17 @@ export type DocumentGroup = {
   rowVersion: string;
 };
 
+export type DocumentGroupDetail = DocumentGroup & {
+  documents: DocumentListItem[];
+};
+
+export type DocumentManagementCapabilities = {
+  canReadDocuments: boolean;
+  canUploadDocuments: boolean;
+  canManageGroups: boolean;
+  canReviewVersions: boolean;
+};
+
 export type DocumentVersion = {
   documentVersionId: string;
   versionNumber: number;
@@ -40,6 +51,11 @@ export type DocumentReviewDecision = {
   decision: "APPROVE" | "REJECT";
   reason: string;
   decidedAtUtc: string;
+};
+
+export type DocumentType = {
+  code: string;
+  label: string;
 };
 
 export type DocumentUploadPolicy = {
@@ -71,6 +87,7 @@ export type DocumentManagementOperation =
   | "private-version-preview"
   | "document-intake-and-upload-outcomes"
   | "document-groups-and-membership"
+  | "persisted-upload-history"
   | "version-upload-and-review";
 
 export const documentManagementOperations: readonly DocumentManagementOperation[] = [
@@ -80,8 +97,14 @@ export const documentManagementOperations: readonly DocumentManagementOperation[
   "private-version-preview",
   "document-intake-and-upload-outcomes",
   "document-groups-and-membership",
+  "persisted-upload-history",
   "version-upload-and-review",
 ];
+
+export type DocumentManagementAvailability = {
+  state: "unavailable";
+  missingOperations: readonly DocumentManagementOperation[];
+};
 
 export class DocumentManagementUnavailableError extends Error {
   readonly code = "PLATFORM_DOCUMENT_GATEWAY_UNAVAILABLE";
@@ -94,12 +117,16 @@ export class DocumentManagementUnavailableError extends Error {
 }
 
 export interface DocumentManagementApi {
+  readonly availability: DocumentManagementAvailability;
+  getCapabilities(tenantId: string, signal?: AbortSignal): Promise<DocumentManagementCapabilities>;
+  getDocumentTypes(tenantId: string, signal?: AbortSignal): Promise<DocumentType[]>;
   listDocuments(tenantId: string, signal?: AbortSignal): Promise<DocumentPage>;
   getDocument(tenantId: string, documentId: string, signal?: AbortSignal): Promise<{
     document: DocumentListItem;
     versions: DocumentVersion[];
     reviewHistory: DocumentReviewDecision[];
   }>;
+  getGroup(tenantId: string, groupId: string, signal?: AbortSignal): Promise<DocumentGroupDetail>;
   getUploadPolicy(tenantId: string, signal?: AbortSignal): Promise<DocumentUploadPolicy>;
   uploadDocuments(
     tenantId: string,
@@ -145,8 +172,15 @@ function unavailable(operation: DocumentManagementOperation): never {
 }
 
 export const unavailableDocumentManagementApi: DocumentManagementApi = {
+  availability: {
+    state: "unavailable",
+    missingOperations: documentManagementOperations,
+  },
+  getCapabilities: async () => unavailable("tenant-capabilities"),
+  getDocumentTypes: async () => unavailable("document-types-and-upload-policy"),
   listDocuments: async () => unavailable("document-list-and-details"),
   getDocument: async () => unavailable("document-list-and-details"),
+  getGroup: async () => unavailable("document-groups-and-membership"),
   getUploadPolicy: async () => unavailable("document-types-and-upload-policy"),
   uploadDocuments: async () => unavailable("document-intake-and-upload-outcomes"),
   listGroups: async () => unavailable("document-groups-and-membership"),

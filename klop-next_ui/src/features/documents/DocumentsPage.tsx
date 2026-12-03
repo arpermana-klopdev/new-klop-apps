@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { ArrowUpRight, FileText, FolderClosed, History, LockKeyhole, Upload } from "lucide-react";
 import { Button, Notice, PageHeading } from "../../components/ui";
-import { documentManagementOperations } from "./api";
+import {
+  unavailableDocumentManagementApi,
+  type DocumentManagementApi,
+} from "./api";
 
 type WorkspaceTab = "documents" | "groups" | "uploads";
 
@@ -74,7 +77,11 @@ function TabContent({ tab }: { tab: WorkspaceTab }) {
   );
 }
 
-export function DocumentsPage() {
+export function DocumentsPage({
+  gateway = unavailableDocumentManagementApi,
+}: {
+  gateway?: DocumentManagementApi;
+}) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("documents");
 
   return (
@@ -131,7 +138,7 @@ export function DocumentsPage() {
           This authenticated workspace is unavailable until the Platform publishes the
           tenant-scoped gateway and effective capabilities. The browser does not call Core or
           assume a service permission. Missing operations:{" "}
-          {documentManagementOperations.join(", ")}.
+          {gateway.availability.missingOperations.join(", ")}.
         </Notice>
       </div>
 
