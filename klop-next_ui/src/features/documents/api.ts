@@ -73,6 +73,15 @@ export type DocumentUploadOutcome = {
   message?: string;
 };
 
+export type DocumentListFilters = {
+  search?: string;
+  documentTypeCode?: string;
+  groupId?: string;
+  reviewStatus?: DocumentReviewStatus;
+  pageNumber: number;
+  pageSize: number;
+};
+
 export type DocumentUploadRequest = {
   files: File[];
   documentTypeCodes: string[];
@@ -101,10 +110,15 @@ export const documentManagementOperations: readonly DocumentManagementOperation[
   "version-upload-and-review",
 ];
 
-export type DocumentManagementAvailability = {
-  state: "unavailable";
-  missingOperations: readonly DocumentManagementOperation[];
-};
+export type DocumentManagementAvailability =
+  | {
+      state: "available";
+      missingOperations: readonly [];
+    }
+  | {
+      state: "unavailable";
+      missingOperations: readonly DocumentManagementOperation[];
+    };
 
 export class DocumentManagementUnavailableError extends Error {
   readonly code = "PLATFORM_DOCUMENT_GATEWAY_UNAVAILABLE";
@@ -120,7 +134,11 @@ export interface DocumentManagementApi {
   readonly availability: DocumentManagementAvailability;
   getCapabilities(tenantId: string, signal?: AbortSignal): Promise<DocumentManagementCapabilities>;
   getDocumentTypes(tenantId: string, signal?: AbortSignal): Promise<DocumentType[]>;
-  listDocuments(tenantId: string, signal?: AbortSignal): Promise<DocumentPage>;
+  listDocuments(
+    tenantId: string,
+    filters: DocumentListFilters,
+    signal?: AbortSignal,
+  ): Promise<DocumentPage>;
   getDocument(tenantId: string, documentId: string, signal?: AbortSignal): Promise<{
     document: DocumentListItem;
     versions: DocumentVersion[];
