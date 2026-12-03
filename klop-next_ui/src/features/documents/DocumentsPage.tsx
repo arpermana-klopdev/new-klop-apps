@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { useAuth } from "../../app/AuthContext";
 import { toApiRequestError } from "../../api/client";
 import { getMyTenants } from "../../api/tenants";
@@ -158,6 +158,7 @@ function DocumentDetail({
   document,
   capabilities,
   documentTypes,
+  uploadPolicy,
   onBack,
 }: {
   gateway: DocumentManagementApi;
@@ -165,6 +166,7 @@ function DocumentDetail({
   document: DocumentListItem;
   capabilities: DocumentManagementCapabilities;
   documentTypes: DocumentType[];
+  uploadPolicy?: DocumentUploadPolicy;
   onBack: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -186,6 +188,9 @@ function DocumentDetail({
   );
   const selectedVersion = versions.find((version) => version.documentVersionId === selectedVersionId)
     ?? versions[0];
+  const versionValidation = newVersionFile && uploadPolicy
+    ? validateDocumentUpload([{ key: "new-version", file: newVersionFile, documentTypeCode: detail?.document.documentTypeCode ?? document.documentTypeCode }], uploadPolicy)
+    : null;
 
   useEffect(() => {
     if (!selectedVersionId && versions[0]) setSelectedVersionId(versions[0].documentVersionId);
@@ -201,6 +206,11 @@ function DocumentDetail({
         queryClient.invalidateQueries({ queryKey: detailKey }),
         queryClient.invalidateQueries({ queryKey: [...scopeKey(context), "list"] }),
       ]);
+    },
+    onError: async (error) => {
+      if (toApiRequestError(error).status === 409) {
+        await queryClient.invalidateQueries({ queryKey: detailKey });
+      }
     },
   });
   const versionMutation = useMutation({
@@ -257,16 +267,18 @@ function DocumentDetail({
           )}
         </div>
 
-        {selectedVersion && (
+        {selectedVersion && capabilities.canPreviewVersions ? (
           <PdfPreview gateway={gateway} context={context} version={selectedVersion} />
-        )}
+        ) : selectedVersion ? (
+          <p className="mt-4"><Notice>Private preview permission is not available for this version.</Notice></p>
+        ) : null}
 
-        {capabilities.canUploadDocuments && (
-          <form
+        {capabilities.canUploadDocuments && uploadPolicy && (
+        <form
             className="mt-5 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!newVersionFile) return;
+              if (!newVersionFile || versionValidation) return;
               versionMutation.mutate({
                 file: newVersionFile,
                 idempotencyKey: requestFileId(newVersionFile),
@@ -283,7 +295,8 @@ function DocumentDetail({
                 className="max-w-full text-xs"
               />
             </label>
-            <Button size="sm" type="submit" disabled={!newVersionFile || versionMutation.isPending}>
+            {newVersionFile && versionValidation && <p role="alert" className="w-full text-sm text-rose-700 dark:text-rose-300">{versionValidation}</p>}
+            <Button size="sm" type="submit" disabled={!newVersionFile || Boolean(versionValidation) || versionMutation.isPending}>
               {versionMutation.isPending ? "Uploading…" : "Upload new version"}
             </Button>
             {versionError && <p role="alert" className="w-full text-sm text-rose-700 dark:text-rose-300">{versionError}</p>}
@@ -406,7 +419,7 @@ function DocumentsList({
         <label className="grid gap-1 text-xs font-medium">Review status
           <select aria-label="Filter by review status" className="field-control" value={reviewStatus} onChange={(event) => { setReviewStatus(event.target.value); setPageNumber(1); }}>
             <option value="">All statuses</option>
-            {(["PENDING_REVIEW", "APPROVED", "REJECTED"] as const).map((status) => <option key={status} value={status}>{status}</option>)}
+            {page?.reviewStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-xs font-medium">Group
@@ -471,6 +484,11 @@ function UploadPanel({
   documentTypes,
   policy,
   groups,
+  items,
+  setItems,
+  groupId,
+  setGroupId,
+  idempotencyKeys,
   onOutcomes,
 }: {
   gateway: DocumentManagementApi;
@@ -479,12 +497,14 @@ function UploadPanel({
   documentTypes: DocumentType[];
   policy: DocumentUploadPolicy;
   groups: DocumentGroup[];
+  items: UploadItem[];
+  setItems: Dispatch<SetStateAction<UploadItem[]>>;
+  groupId: string;
+  setGroupId: Dispatch<SetStateAction<string>>;
+  idempotencyKeys: MutableRefObject<Map<string, string>>;
   onOutcomes: (outcomes: DocumentUploadOutcome[]) => void;
 }) {
-  const [items, setItems] = useState<UploadItem[]>([]);
-  const [groupId, setGroupId] = useState("");
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const idempotencyKeys = useRef(new Map<string, string>());
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async (request: { items: UploadItem[]; groupId: string }) => {
@@ -533,9 +553,16 @@ function UploadPanel({
         <h2 className="font-semibold">Upload PDF documents</h2>
         <p className="mt-1 text-xs text-slate-500">Policy permits {policy.maxFileCount} files · {formatBytes(policy.maxFileBytes)} each · {formatBytes(policy.maxTotalBytes)} total.</p>
       </div>
-      <label className="grid min-h-28 cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 hover:border-brand-500 dark:border-slate-700">
+      <label
+        className="grid min-h-28 cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 hover:border-brand-500 dark:border-slate-700"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          addFiles(event.dataTransfer.files);
+        }}
+      >
         <span>Select or drop PDF files</span>
-        <input aria-label="Select PDF files" type="file" accept={policy.allowedMimeTypes.join(",")} multiple className="sr-only" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }} />
+        <input aria-label="Select PDF files" type="file" accept={policy.allowedMimeTypes.join(",")} multiple className="sr-only" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
       </label>
       {items.length > 0 && (
         <ul className="space-y-3">
@@ -593,11 +620,17 @@ function GroupsPanel({
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [memberDocument, setMemberDocument] = useState("");
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const queryKey = [...scopeKey(context), "groups"] as const;
   const groupsQuery = useQuery({
     queryKey,
     queryFn: ({ signal }) => gateway.listGroups(context.tenantId, signal),
+  });
+  const groupDetailQuery = useQuery({
+    queryKey: [...queryKey, "detail", expandedGroupId],
+    queryFn: ({ signal }) => gateway.getGroup(context.tenantId, expandedGroupId!, signal),
+    enabled: expandedGroupId !== null,
   });
   const saveMutation = useMutation({
     mutationFn: () => gateway.saveGroup(context.tenantId, {
@@ -645,8 +678,20 @@ function GroupsPanel({
               <li key={group.groupId} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div><h3 className="font-semibold">{group.name}</h3><p className="mt-1 text-xs text-slate-500">{group.documentIds.length} member(s) · updated {formatDate(group.updatedAtUtc)}</p></div>
-                  {canManage && <Button size="sm" variant="secondary" onClick={() => { setEditing(group); setName(group.name); setCreating(false); }}>Edit group</Button>}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setExpandedGroupId((current) => current === group.groupId ? null : group.groupId)}>
+                      {expandedGroupId === group.groupId ? "Hide group details" : "View group details"}
+                    </Button>
+                    {canManage && <Button size="sm" variant="secondary" onClick={() => { setEditing(group); setName(group.name); setCreating(false); }}>Edit group</Button>}
+                  </div>
                 </div>
+                {expandedGroupId === group.groupId && (
+                  <div className="mt-3 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
+                    {groupDetailQuery.isPending ? <p role="status">Loading group details…</p>
+                      : groupDetailQuery.isError ? <div className="space-y-2"><ErrorNotice error={groupDetailQuery.error} /><Button size="sm" variant="secondary" onClick={() => void groupDetailQuery.refetch()}>Retry</Button></div>
+                        : <ul className="space-y-1">{(groupDetailQuery.data?.documents ?? []).map((document) => <li key={document.documentId}>{document.fileName}</li>)}</ul>}
+                  </div>
+                )}
                 {canManage && documents.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     <label className="sr-only" htmlFor={`group-document-${group.groupId}`}>Document membership</label>
@@ -701,6 +746,9 @@ export function DocumentManagementWorkspace({
   const [selectedDocument, setSelectedDocument] = useState<DocumentListItem | null>(null);
   const [outcomes, setOutcomes] = useState<DocumentUploadOutcome[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
+  const [uploadGroupId, setUploadGroupId] = useState("");
+  const uploadIdempotencyKeys = useRef(new Map<string, string>());
   const previousScope = useRef<WorkspaceContext | null>(null);
 
   useEffect(() => {
@@ -710,6 +758,9 @@ export function DocumentManagementWorkspace({
       setSelectedDocument(null);
       setOutcomes([]);
       setUploadOpen(false);
+      setUploadItems([]);
+      setUploadGroupId("");
+      uploadIdempotencyKeys.current.clear();
     }
     previousScope.current = context;
   }, [context.actorId, context.tenantId, queryClient]);
@@ -747,6 +798,10 @@ export function DocumentManagementWorkspace({
 
   const recordOutcomes = useCallback((result: DocumentUploadOutcome[]) => {
     setOutcomes((current) => [...result, ...current]);
+    setUploadItems([]);
+    setUploadGroupId("");
+    setActiveTab("uploads");
+    setUploadOpen(false);
     onOutcomes?.(result);
   }, [onOutcomes]);
 
@@ -814,6 +869,7 @@ export function DocumentManagementWorkspace({
           document={selectedDocument}
           capabilities={capabilities}
           documentTypes={typeQuery.data ?? []}
+          uploadPolicy={policyQuery.data}
           onBack={() => setSelectedDocument(null)}
         />
       ) : (
@@ -840,6 +896,11 @@ export function DocumentManagementWorkspace({
                     documentTypes={typeQuery.data ?? []}
                     policy={policyQuery.data}
                     groups={groupsQuery.data ?? []}
+                    items={uploadItems}
+                    setItems={setUploadItems}
+                    groupId={uploadGroupId}
+                    setGroupId={setUploadGroupId}
+                    idempotencyKeys={uploadIdempotencyKeys}
                     onOutcomes={recordOutcomes}
                   />
                 )}
@@ -862,26 +923,32 @@ export function DocumentManagementWorkspace({
   );
 }
 
-export function DocumentsPage({
-  gateway = unavailableDocumentManagementApi,
-  workspaceContext,
-}: {
-  gateway?: DocumentManagementApi;
-  workspaceContext?: WorkspaceContext;
-}) {
+export function DocumentsPage() {
   const { profile, status } = useAuth();
-  const [selectedTenantId, setSelectedTenantId] = useState("");
-  const tenantsQuery = useQuery({
-    queryKey: ["tenants"],
-    queryFn: getMyTenants,
-    enabled: !workspaceContext && status === "signedIn" && profile !== null,
-  });
-  const serverTenants = tenantsQuery.data ?? [];
-  const selectedTenant = serverTenants.find((tenant) => String(tenant.tenantId) === selectedTenantId);
+  const gateway = unavailableDocumentManagementApi;
+  const queryClient = useQueryClient();
+  const [selectedTenant, setSelectedTenant] = useState<{ actorId: string; tenantId: string } | null>(null);
+  const previousActorId = useRef<string | null>(null);
   const actorId = profile?.userId === undefined ? "" : String(profile.userId);
-  const context = workspaceContext ?? (actorId && selectedTenant?.tenantId !== undefined
-    ? { actorId, tenantId: String(selectedTenant.tenantId) }
-    : undefined);
+  const tenantsQuery = useQuery({
+    queryKey: ["documents", "tenant-memberships", actorId || "unknown"],
+    queryFn: ({ signal }) => getMyTenants(signal),
+    enabled: status === "signedIn" && profile !== null,
+  });
+  useEffect(() => {
+    const previousActor = previousActorId.current;
+    if (previousActor && (previousActor !== actorId || status !== "signedIn")) {
+      queryClient.removeQueries({ queryKey: ["documents", "tenant-memberships", previousActor] });
+      setSelectedTenant(null);
+    }
+    previousActorId.current = status === "signedIn" && actorId ? actorId : null;
+  }, [actorId, queryClient, status]);
+  const serverTenants = tenantsQuery.data ?? [];
+  const selectedTenantId = selectedTenant?.actorId === actorId ? selectedTenant.tenantId : "";
+  const serverSelectedTenant = serverTenants.find((tenant) => String(tenant.tenantId) === selectedTenantId);
+  const context = status === "signedIn" && actorId && serverSelectedTenant?.tenantId !== undefined
+    ? { actorId, tenantId: String(serverSelectedTenant.tenantId) }
+    : undefined;
 
   return (
     <div>
@@ -891,7 +958,7 @@ export function DocumentsPage({
         description="Secure document intake, organization, version review, and private preview."
         action={<Button type="button" variant="secondary" disabled title="Manual Run requires an approved Platform contract and durable Core job implementation.">Manual Run <ArrowUpRight aria-hidden="true" className="size-4" /></Button>}
       />
-      {workspaceContext ? null : tenantsQuery.isPending ? (
+      {tenantsQuery.isPending ? (
         <p role="status" className="mb-5 text-sm text-slate-500">Loading your authorized tenant contexts…</p>
       ) : tenantsQuery.isError ? (
         <div className="mb-5 space-y-3"><ErrorNotice error={tenantsQuery.error} /><Button variant="secondary" onClick={() => void tenantsQuery.refetch()}>Retry tenant lookup</Button></div>
@@ -902,7 +969,7 @@ export function DocumentsPage({
               id="documents-tenant"
               className="field-control"
               value={selectedTenantId}
-              onChange={(event) => setSelectedTenantId(event.target.value)}
+              onChange={(event) => setSelectedTenant({ actorId, tenantId: event.target.value })}
             >
               <option value="">Select a tenant from your server-provided memberships</option>
               {serverTenants.map((tenant: TenantSummary) => tenant.tenantId === undefined ? null : (

@@ -36,7 +36,7 @@ type TargetAction =
 export function MembersPage() {
   const queryClient = useQueryClient();
   const { tenantId: scopedTenantId } = useParams();
-  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: getMyTenants });
+  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: ({ signal }) => getMyTenants(signal) });
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
   const acceptForm = useForm<z.input<typeof acceptSchema>, unknown, AcceptValues>({

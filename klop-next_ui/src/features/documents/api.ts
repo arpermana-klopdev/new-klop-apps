@@ -16,6 +16,7 @@ export type DocumentPage = {
   pageNumber: number;
   pageSize: number;
   totalCount: number;
+  reviewStatuses: DocumentReviewStatus[];
 };
 
 export type DocumentGroup = {
@@ -34,6 +35,7 @@ export type DocumentManagementCapabilities = {
   canReadDocuments: boolean;
   canUploadDocuments: boolean;
   canManageGroups: boolean;
+  canPreviewVersions: boolean;
   canReviewVersions: boolean;
 };
 

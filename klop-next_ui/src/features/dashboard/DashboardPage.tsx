@@ -10,7 +10,7 @@ import { Button, Notice, PageHeading, Skeleton, StatusBadge } from "../../compon
 
 export function DashboardPage() {
   const { profile } = useAuth();
-  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: getMyTenants });
+  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: ({ signal }) => getMyTenants(signal) });
   const tenants = tenantsQuery.data ?? [];
   const verified = Boolean(profile?.emailVerifiedAtUtc);
 

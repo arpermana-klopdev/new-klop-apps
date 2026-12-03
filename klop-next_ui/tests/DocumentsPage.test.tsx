@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiRequestError } from "../src/api/client";
+import { getMyTenants } from "../src/api/tenants";
 import { DocumentsPage, DocumentManagementWorkspace } from "../src/features/documents/DocumentsPage";
 import {
   DocumentManagementUnavailableError,
@@ -14,6 +15,10 @@ import {
 
 vi.mock("../src/app/AuthContext", () => ({
   useAuth: () => ({ status: "signedIn", profile: { userId: 7 }, error: null }),
+}));
+
+vi.mock("../src/api/tenants", () => ({
+  getMyTenants: vi.fn(),
 }));
 
 vi.mock("../src/features/auth/TermsPdfViewer", () => ({
@@ -63,6 +68,7 @@ function createGateway(overrides: Partial<DocumentManagementApi> = {}) {
       canReadDocuments: true,
       canUploadDocuments: true,
       canManageGroups: true,
+      canPreviewVersions: true,
       canReviewVersions: true,
     }),
     getDocumentTypes: vi.fn().mockResolvedValue([{ code: "type-invoice", label: "Synthetic invoice" }]),
@@ -71,6 +77,7 @@ function createGateway(overrides: Partial<DocumentManagementApi> = {}) {
       pageNumber: 1,
       pageSize: 10,
       totalCount: 1,
+      reviewStatuses: ["PENDING_REVIEW", "APPROVED", "REJECTED"],
     }),
     getDocument: vi.fn().mockResolvedValue({
       document: documentRecord,
@@ -133,8 +140,28 @@ function renderWorkspace(gateway: DocumentManagementApi, tenantId = "tenant-11")
   return { ...rendered, queryClient };
 }
 
+async function renderProductionPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const rendered = render(
+    <QueryClientProvider client={queryClient}>
+      <DocumentsPage />
+    </QueryClientProvider>,
+  );
+  await userEvent.selectOptions(
+    await screen.findByRole("combobox", { name: "Tenant context" }),
+    "11",
+  );
+  await screen.findByText(/No document requests are sent/);
+  return rendered;
+}
+
 describe("DocumentsPage", () => {
   beforeEach(() => {
+    vi.mocked(getMyTenants).mockResolvedValue([
+      { tenantId: 11, displayName: "Synthetic tenant", tenantTypeCode: "ORGANIZATION" },
+    ]);
     vi.spyOn(api, "request").mockResolvedValue({ data: {} });
   });
 
@@ -143,13 +170,7 @@ describe("DocumentsPage", () => {
   });
 
   it("fails closed in production without a published gateway or document calls", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentsPage workspaceContext={{ actorId: "actor-7", tenantId: "tenant-11" }} />
-      </QueryClientProvider>,
-    );
-
-    expect(await screen.findByText(/No document requests are sent/)).toBeInTheDocument();
+    await renderProductionPage();
     expect(screen.getByRole("button", { name: /Upload PDFs/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Manual Run/ })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Search documents" })).toBeDisabled();
@@ -158,13 +179,7 @@ describe("DocumentsPage", () => {
   });
 
   it("shows group and current-session upload states without claiming persisted history", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentsPage workspaceContext={{ actorId: "actor-7", tenantId: "tenant-11" }} />
-      </QueryClientProvider>,
-    );
-
-    await screen.findByText(/No document requests are sent/);
+    await renderProductionPage();
     await userEvent.click(screen.getByRole("tab", { name: "Document Groups" }));
     expect(screen.getByText(/group and membership operations are published/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Upload History" }));
@@ -173,12 +188,7 @@ describe("DocumentsPage", () => {
   });
 
   it("supports arrow-key navigation between accessible workspace tabs", async () => {
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DocumentsPage workspaceContext={{ actorId: "actor-7", tenantId: "tenant-11" }} />
-      </QueryClientProvider>,
-    );
-    await screen.findByText(/No document requests are sent/);
+    await renderProductionPage();
     const allDocumentsTab = screen.getByRole("tab", { name: "All Documents" });
     allDocumentsTab.focus();
     fireEvent.keyDown(allDocumentsTab, { key: "ArrowRight" });
@@ -227,6 +237,27 @@ describe("DocumentsPage", () => {
     expect(screen.getByText("Page 1 of 1 · 1 documents")).toBeInTheDocument();
   });
 
+  it("uses the page returned by the server instead of fabricating client-side pagination", async () => {
+    const listDocuments = vi.fn(async (_tenantId: string, filters: { pageNumber: number }) => ({
+      items: [{ ...documentRecord, documentId: `doc-page-${filters.pageNumber}` }],
+      pageNumber: filters.pageNumber,
+      pageSize: 10,
+      totalCount: 12,
+      reviewStatuses: ["PENDING_REVIEW" as const],
+    }));
+    const gateway = createGateway({ listDocuments });
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    expect(screen.getByText("Page 1 of 2 · 12 documents")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(listDocuments).toHaveBeenLastCalledWith(
+      "tenant-11",
+      expect.objectContaining({ pageNumber: 2, pageSize: 10 }),
+      expect.any(AbortSignal),
+    ));
+    expect(screen.getByText("Page 2 of 2 · 12 documents")).toBeInTheDocument();
+  });
+
   it("validates published policy and reuses an idempotency key for an exact retry", async () => {
     const requests: DocumentUploadRequest[] = [];
     const uploadDocuments = vi.fn(async (_tenantId: string, request: DocumentUploadRequest) => {
@@ -244,18 +275,50 @@ describe("DocumentsPage", () => {
     const submit = screen.getByRole("button", { name: "Upload selected files" });
     await userEvent.click(submit);
     expect(await screen.findByText("Try again")).toBeInTheDocument();
-    await userEvent.click(submit);
-    await screen.findByText(/Server returned outcomes for 1 file/);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Upload PDFs" }));
+    expect(screen.getByLabelText("Document type for new-synthetic.pdf")).toHaveValue("type-invoice");
+    await userEvent.click(screen.getByRole("button", { name: "Upload selected files" }));
+    await screen.findByText("Current-session upload outcomes");
     expect(requests).toHaveLength(2);
     expect(requests[0]?.idempotencyKey).toBe(requests[1]?.idempotencyKey);
     expect(requests[0]?.documentTypeCodes).toEqual(["type-invoice"]);
   });
 
+  it("renders mixed per-file outcomes returned by the adapter", async () => {
+    const gateway = createGateway({
+      uploadDocuments: vi.fn().mockResolvedValue([
+        { fileName: "accepted.pdf", outcome: "SUCCESS", documentId: "doc-accepted" },
+        { fileName: "duplicate.pdf", outcome: "DUPLICATE", documentId: "doc-existing" },
+      ]),
+    });
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getByRole("button", { name: "Upload PDFs" }));
+    const accepted = new File(["accepted"], "accepted.pdf", { type: "application/pdf" });
+    const duplicate = new File(["duplicate"], "duplicate.pdf", { type: "application/pdf" });
+    await userEvent.upload(screen.getByLabelText("Select PDF files"), [accepted, duplicate]);
+    await userEvent.selectOptions(screen.getByLabelText("Document type for accepted.pdf"), "type-invoice");
+    await userEvent.selectOptions(screen.getByLabelText("Document type for duplicate.pdf"), "type-invoice");
+    await userEvent.click(screen.getByRole("button", { name: "Upload selected files" }));
+    expect(await screen.findByText("Current-session upload outcomes")).toBeInTheDocument();
+    expect(screen.getByText("accepted.pdf")).toBeInTheDocument();
+    expect(screen.getByText("SUCCESS")).toBeInTheDocument();
+    expect(screen.getByText("duplicate.pdf")).toBeInTheDocument();
+    expect(screen.getByText("DUPLICATE")).toBeInTheDocument();
+  });
+
   it("recovers from stale group edits and applies membership only through the adapter", async () => {
+    let listCalls = 0;
+    const listGroups = vi.fn(async () => {
+      listCalls += 1;
+      return [{ ...syntheticGroup, rowVersion: listCalls > 1 ? "row-2" : "row-1" }];
+    });
     const saveGroup = vi.fn()
       .mockRejectedValueOnce(new ApiRequestError("CONFLICT", "Refresh group", 409))
       .mockResolvedValueOnce({ ...syntheticGroup, name: "Renamed group", rowVersion: "row-3" });
-    const gateway = createGateway({ saveGroup });
+    const setGroupMembership = vi.fn().mockRejectedValue(new ApiRequestError("CONFLICT", "Refresh membership", 409));
+    const gateway = createGateway({ listGroups, saveGroup, setGroupMembership });
     renderWorkspace(gateway);
     await screen.findAllByText("synthetic-invoice.pdf");
     await userEvent.click(screen.getByRole("tab", { name: "Document Groups" }));
@@ -266,18 +329,50 @@ describe("DocumentsPage", () => {
     await userEvent.type(groupName, "Renamed group");
     await userEvent.click(screen.getByRole("button", { name: "Save group" }));
     expect(await screen.findByText(/latest server group data was refreshed/)).toBeInTheDocument();
-    expect(gateway.listGroups.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(listGroups.mock.calls.length).toBeGreaterThanOrEqual(2);
 
     await userEvent.click(screen.getByRole("button", { name: "Edit group" }));
     await userEvent.clear(screen.getByRole("textbox", { name: "Group name" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Group name" }), "Renamed group");
     await userEvent.click(screen.getByRole("button", { name: "Save group" }));
     await waitFor(() => expect(saveGroup).toHaveBeenCalledTimes(2));
-    expect(saveGroup).toHaveBeenLastCalledWith("tenant-11", expect.objectContaining({ rowVersion: "row-1" }));
+    expect(saveGroup).toHaveBeenLastCalledWith("tenant-11", expect.objectContaining({ rowVersion: "row-2" }));
 
     await userEvent.selectOptions(screen.getByLabelText("Document membership for Synthetic group"), "doc-1");
     await userEvent.click(screen.getByRole("button", { name: "Remove membership" }));
     await waitFor(() => expect(gateway.setGroupMembership).toHaveBeenCalledWith("tenant-11", "group-1", "doc-1", false));
+    expect(await screen.findByText(/latest server group data was refreshed/)).toBeInTheDocument();
+    expect(listCalls).toBeGreaterThanOrEqual(3);
+  });
+
+  it("creates a group and loads its server-provided details", async () => {
+    const gateway = createGateway();
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getByRole("tab", { name: "Document Groups" }));
+    await screen.findByText("Synthetic group");
+
+    await userEvent.click(screen.getByRole("button", { name: "New group" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Group name" }), "New synthetic group");
+    await userEvent.click(screen.getByRole("button", { name: "Save group" }));
+    await waitFor(() => expect(gateway.saveGroup).toHaveBeenCalledWith("tenant-11", { name: "New synthetic group" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "View group details" }));
+    expect((await screen.findAllByText("synthetic-invoice.pdf")).length).toBeGreaterThan(0);
+    expect(gateway.getGroup).toHaveBeenCalledWith("tenant-11", "group-1", expect.any(AbortSignal));
+  });
+
+  it("adds membership through the adapter using the selected document", async () => {
+    const gateway = createGateway({
+      listGroups: vi.fn().mockResolvedValue([{ ...syntheticGroup, documentIds: [] }]),
+    });
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getByRole("tab", { name: "Document Groups" }));
+    await screen.findByText("Synthetic group");
+    await userEvent.selectOptions(screen.getByLabelText("Document membership for Synthetic group"), "doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Add membership" }));
+    await waitFor(() => expect(gateway.setGroupMembership).toHaveBeenCalledWith("tenant-11", "group-1", "doc-1", true));
   });
 
   it("previews the selected exact version, records review by that version, and revokes blob URL", async () => {
@@ -307,6 +402,23 @@ describe("DocumentsPage", () => {
     unmount();
     expect(revokedUrls).toContain("blob:synthetic-1");
     expect(revokedUrls).toContain("blob:synthetic-2");
+  });
+
+  it("requires a reason before approving the exact selected version", async () => {
+    const gateway = createGateway();
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getAllByRole("button", { name: "View details" })[0]!);
+    await userEvent.click(await screen.findByRole("button", { name: "Review this version" }));
+    expect(screen.getByRole("button", { name: "Confirm approve" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Reason"), "Synthetic approval reason");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm approve" }));
+    await waitFor(() => expect(gateway.decideReview).toHaveBeenCalledWith(
+      "tenant-11",
+      "version-2",
+      "APPROVE",
+      "Synthetic approval reason",
+    ));
   });
 
   it.each([401, 403, 404, 409, 413, 503])("denies document listing when the server returns %s", async (status) => {
@@ -366,5 +478,54 @@ describe("DocumentsPage", () => {
     expect(screen.getByText(/Each file must be no larger than/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload selected files" })).toBeDisabled();
     expect(gateway.uploadDocuments).not.toHaveBeenCalled();
+  });
+
+  it("shows a real 413 upload failure without fabricating a file outcome", async () => {
+    const gateway = createGateway({
+      uploadDocuments: vi.fn().mockRejectedValue(new ApiRequestError("TOO_LARGE", "Synthetic payload too large", 413)),
+    });
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getByRole("button", { name: "Upload PDFs" }));
+    const file = new File(["small"], "allowed.pdf", { type: "application/pdf" });
+    await userEvent.upload(screen.getByLabelText("Select PDF files"), file);
+    await userEvent.selectOptions(screen.getByLabelText("Document type for allowed.pdf"), "type-invoice");
+    await userEvent.click(screen.getByRole("button", { name: "Upload selected files" }));
+    expect(await screen.findByText("Synthetic payload too large")).toBeInTheDocument();
+    expect(gateway.uploadDocuments).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Server returned outcomes/)).not.toBeInTheDocument();
+  });
+
+  it("creates an immutable server version using the published upload policy", async () => {
+    const gateway = createGateway();
+    renderWorkspace(gateway);
+    await screen.findAllByText("synthetic-invoice.pdf");
+    await userEvent.click(screen.getAllByRole("button", { name: "View details" })[0]!);
+    await screen.findByRole("button", { name: "Upload new version" });
+    const file = new File(["new content"], "version-upload.pdf", { type: "application/pdf", lastModified: 1 });
+    await userEvent.upload(screen.getByLabelText("Upload a new version PDF"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Upload new version" }));
+    await waitFor(() => expect(gateway.uploadVersion).toHaveBeenCalledWith(
+      "tenant-11",
+      "doc-1",
+      file,
+      expect.any(String),
+    ));
+  });
+
+  it("does not grant access when a capability is false or unknown", async () => {
+    const gateway = createGateway({
+      getCapabilities: vi.fn().mockResolvedValue({
+        canReadDocuments: false,
+        canUploadDocuments: false,
+        canManageGroups: false,
+        canPreviewVersions: false,
+        canReviewVersions: false,
+      }),
+    });
+    renderWorkspace(gateway);
+    expect(await screen.findByText("You do not have a verified document capability in this tenant.")).toBeInTheDocument();
+    expect(gateway.listDocuments).not.toHaveBeenCalled();
+    expect(gateway.getUploadPolicy).not.toHaveBeenCalled();
   });
 });

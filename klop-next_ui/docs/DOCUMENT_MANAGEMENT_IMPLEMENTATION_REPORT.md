@@ -11,17 +11,18 @@ The task branch already contains current `main`; no additional merge was require
 | Route / view | Behavior |
 | --- | --- |
 | `/documents` | Lazy-loaded inside the existing authenticated `AppShell`; Documents appears in the shared navigation. |
-| All Documents | Search and type/status filters are disabled until authorized tenant records and API-provided catalogs exist. No document rows, totals, or empty-dataset claim are fabricated. |
-| Document Groups | Explains that group listing, edits, and membership are unavailable; no records or mutations are presented. |
-| Upload History | Does not claim persisted history. It states that only actual outcomes from a future current-session upload could be shown. |
-| Upload PDFs | Disabled until a published tenant upload policy and Platform intake gateway are available. |
+| All Documents | Reusable list supports adapter-backed search, type/status/group filters, server paging, loading/retry/error/empty states, and detail selection. No client-side total or record is fabricated. |
+| Document Groups | Reusable group list/create/edit/detail and add/remove membership flows use adapter data and recover from stale `409` edits by refreshing authoritative groups. |
+| Upload History | Shows only outcomes returned by uploads in the current mounted session; explicitly states that persisted history is unavailable. |
+| Upload PDFs | Reusable multi-PDF upload validates server-provided MIME/count/size limits, per-file types and optional group, prevents repeat submission while pending, retains idempotency keys for exact retries, and renders actual per-file outcomes/errors. |
+| Document detail | Loads adapter-provided metadata, newest-first versions and review history; selects an exact version for private PDF Blob preview, supports explicit new-version upload and reasoned per-version approve/reject with authoritative refresh. Blob URLs are revoked and preview requests canceled on scope changes/unmount. |
 | Manual Run | Disabled; upload/review do not trigger processing, and no Platform Run contract or durable Core job is verified. |
 
 Tabs support pointer, focus, arrow-key, Home, and End navigation. Existing shared theme and responsive shell styles are used.
 
 ## Contract coverage
 
-`src/features/documents/api.ts` defines feature view models and an injectable `DocumentManagementApi` boundary for tenant document lists/details, API-sourced types and upload policy, intake outcomes, groups/membership, immutable versions, exact-version private PDF bytes, and per-version review decisions. The default production adapter rejects with a typed `503` unavailable error and makes no HTTP request. No Run operation is defined.
+`src/features/documents/api.ts` defines feature view models and an injectable `DocumentManagementApi` boundary for tenant document lists/details, API-sourced types and upload policy, intake outcomes, groups/membership, immutable versions, exact-version private PDF bytes, and per-version review decisions. `DocumentManagementWorkspace` exercises the available adapter path with an explicit actor/tenant context seam; it is injected by tests only. The production `/documents` route derives the actor from authenticated `AuthContext`, offers only server-returned tenant memberships, and always uses the unavailable adapter until Platform publishes the gateway. Missing, false, or failed capabilities deny access. The default adapter rejects with a typed `503` unavailable error and makes no HTTP request. No Run operation is defined.
 
 The feature deliberately does not use Core service permissions, generate a Platform assertion, send a tenant header, call Core, access S3, or store document bytes/tokens. No document paths were added to `openapi.yaml` or generated `src/api/schema.d.ts`; `npm run api:types` regenerated the existing types without a diff.
 
@@ -66,9 +67,10 @@ The actual paths, DTOs, permission names, paging rules, upload limits, concurren
 ## Capability gates and safety
 
 - Authentication continues through the existing route guard, shell, and Axios session-renewal client.
-- With no active tenant/document capability contract, the page displays the missing dependency; document filters and mutating actions remain disabled.
-- No request is made using an arbitrary tenant ID. No Core, storage, or public-file URL is contacted.
-- No upload, approval, preview, or polling is simulated. The unavailable adapter is explicit and fail-closed.
+- With no active tenant/document capability contract, the production page displays the missing dependency; document filters and mutating actions remain disabled. Reusable workflows are enabled only by an injected adapter and trusted context seam, exercised with test-only synthetic data.
+- The production actor is sourced from `AuthContext`; tenant choices come from the authenticated `/tenants/mine` response. The selected tenant and actor scope every feature query; tenant lookup requests are abortable.
+- No request is made using a client-invented identity or arbitrary tenant ID. No Core, storage, or public-file URL is contacted.
+- No production upload, approval, preview, or polling is simulated. The unavailable adapter is explicit and fail-closed; upload outcomes and review history are only rendered from adapter responses.
 - Upload policy, review permissions, history, and document records are not hardcoded.
 - Manual Run remains disabled and cannot be triggered automatically by upload or review.
 
@@ -80,14 +82,14 @@ Commands were run from `/home/runner/work/new-klop-apps/new-klop-apps/klop-next_
 | --- | --- |
 | `npm ci` | Exit 0; 318 packages installed, 319 audited, 0 vulnerabilities reported. |
 | `npm run api:types` | Exit 0; generated schema matched `openapi.yaml` with no diff. |
-| `npm run typecheck` | Exit 0. |
-| `npm test -- tests/DocumentsPage.test.tsx tests/modules.test.ts` | Exit 0; 8 tests passed before the additional signed-out route test was added. |
-| `npm test` | Exit 0; 112 tests passed across 17 files. |
+| `npm run typecheck` | Exit 0 on the final implementation. |
+| `npm test -- tests/DocumentsPage.test.tsx` | Exit 0; 25 workflow tests passed. |
+| `npm test` | Exit 0; 133 tests passed across 17 files. |
 | `npm run build` | Exit 0. Vite emitted upstream Zod annotation-position warnings and removed those annotations from the bundle. |
 
-Focused tests cover route/module registration, disabled capability-gated actions, absence of records and HTTP calls, tab accessibility, current-session-only upload-history wording, and typed unavailable behavior for each production adapter operation. There is no Document Management browser E2E test. The existing E2E suite covers authentication/Terms PDF flows, not this unavailable feature; it was not run as an unrelated suite.
+Focused synthetic-adapter tests cover route/module registration, production fail-closed behavior and no document HTTP calls, capability denial, API-backed filters and server paging, upload policy and idempotent retry across dialog close/reopen, mixed actual per-file outcomes, group create/edit/detail/membership and stale-conflict recovery, exact-version PDF preview and Blob cleanup, new-version upload, tenant-scope cancellation/isolation, and `401`/`403`/`404`/`409`/`413`/`503` errors. Test adapters and synthetic records exist only in `tests/`; they are not imported by the production module or bundle.
 
-The following workflow tests cannot truthfully be exercised until Platform publishes the gateway: upload-policy validation and mixed server outcomes/idempotent retry, group mutations and optimistic conflicts, version/review lifecycle, exact-version authenticated PDF cancellation/object-URL cleanup, tenant-switch private-cache isolation, and endpoint-specific 401/403/404/409/413/503 handling. The implementation therefore does not pretend these workflows are operational or back them with fake endpoints.
+There is no Document Management browser E2E or screenshot artifact; existing E2E coverage is for authentication/Terms PDF flows. The reusable interaction paths are exercised through synthetic component tests with an injected adapter; live acceptance remains blocked until Platform publishes the contract. These tests do not establish that the corresponding operations are available in production.
 
 ## Safe local UAT checklist (pending Platform gateway)
 

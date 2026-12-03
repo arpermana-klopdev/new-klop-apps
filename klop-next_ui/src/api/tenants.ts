@@ -20,8 +20,8 @@ export async function getTenantPermissions(
   return responseData(response);
 }
 
-export async function getMyTenants(): Promise<TenantSummary[]> {
-  const response = await api.get<ApiEnvelope<TenantSummary[]>>("tenants/mine");
+export async function getMyTenants(signal?: AbortSignal): Promise<TenantSummary[]> {
+  const response = await api.get<ApiEnvelope<TenantSummary[]>>("tenants/mine", { signal });
   return responseData(response);
 }
 
