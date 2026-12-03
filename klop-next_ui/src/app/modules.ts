@@ -60,6 +60,17 @@ export const moduleRegistry: readonly ModuleDescriptor[] = [
     description: "Registration center for PERSONAL and ORGANIZATION workflows.",
   },
   {
+    id: "documents",
+    label: "Documents",
+    route: "/documents",
+    icon: FileText,
+    contexts: ["organization"],
+    availability: "coming-soon",
+    group: "Platform",
+    order: 25,
+    description: "Tenant document management is unavailable until the Platform gateway is published.",
+  },
+  {
     id: "personal-registrations",
     label: "PERSONAL Registrations",
     route: "/registrations/personal",
