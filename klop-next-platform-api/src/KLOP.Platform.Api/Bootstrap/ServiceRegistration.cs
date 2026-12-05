@@ -95,7 +95,7 @@ public static class ServiceRegistration
         services.AddCors(options => options.AddPolicy("spa", policy =>
             policy.WithOrigins(settings.AllowedOrigin)
                 .WithMethods("GET", "POST", "PUT", "DELETE")
-                .WithHeaders("Authorization", "Content-Type", "X-Correlation-Id")
+                .WithHeaders("Authorization", "Content-Type", "X-Correlation-Id", "Idempotency-Key")
                 .WithExposedHeaders("X-Correlation-Id")
                 .AllowCredentials()));
 
