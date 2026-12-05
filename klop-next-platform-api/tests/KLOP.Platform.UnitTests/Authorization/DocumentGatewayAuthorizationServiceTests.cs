@@ -105,7 +105,7 @@ public sealed class DocumentGatewayAuthorizationServiceTests
                 new Claim("sid", SessionId.ToString())], "test")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "41"), new Claim("sid", SessionId.ToString()),
                 new Claim("sid", Guid.NewGuid().ToString())], "test")),
-            new ClaimsPrincipal([Principal().Identity!, Principal().Identity!].Cast<ClaimsIdentity>())
+            new ClaimsPrincipal(new[] { Principal().Identity!, Principal().Identity! }.Cast<ClaimsIdentity>())
         };
         foreach (var principal in invalidPrincipals)
             Assert.Null(await service.Authorize(principal, 73, DocumentGatewayAction.Read, default));
