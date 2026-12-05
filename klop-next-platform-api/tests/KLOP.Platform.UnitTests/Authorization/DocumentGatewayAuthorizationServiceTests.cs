@@ -26,7 +26,7 @@ public sealed class DocumentGatewayAuthorizationServiceTests
         var first = await service.Authorize(Principal(), 73, action, cts.Token);
         var second = await service.Authorize(Principal(), 73, action, cts.Token);
 
-        Assert.Equal(new DocumentGatewayReferences("platform:tenant:73", "platform:user:41"), first);
+        Assert.Equal(new DocumentGatewayReferences("platform:installation-1:tenant:73", "platform:installation-1:user:41"), first);
         Assert.Equal(first, second);
         Assert.Equal(2, stub.Validations.Count);
         Assert.All(stub.Validations, request =>
@@ -39,10 +39,61 @@ public sealed class DocumentGatewayAuthorizationServiceTests
     public async Task MappingIsNotApprovedByDefault()
     {
         var (repository, stub) = Repository();
-        var service = new DocumentGatewayAuthorizationService(repository, new());
+        var service = new DocumentGatewayAuthorizationService(repository,
+            new() { DeploymentNamespace = "installation-1" });
         Assert.Null(await service.Authorize(Principal(), 73, DocumentGatewayAction.Read, default));
         Assert.Empty(stub.Validations);
         Assert.Equal(0, stub.TenantReads);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("bad:namespace")]
+    [InlineData(" space")]
+    [InlineData("é")]
+    public async Task InvalidOrMissingDeploymentNamespaceFailsClosed(string deploymentNamespace)
+    {
+        var (repository, stub) = Repository();
+        var service = new DocumentGatewayAuthorizationService(repository,
+            new() { MappingApproved = true, DeploymentNamespace = deploymentNamespace });
+        Assert.Null(await service.Authorize(Principal(), 73, DocumentGatewayAction.Read, default));
+        Assert.Empty(stub.Validations);
+    }
+
+    [Fact]
+    public async Task NamespaceLengthIsBoundedAndReferencesFitCoreLimits()
+    {
+        var (repository, stub) = Repository();
+        var tooLong = new DocumentGatewayAuthorizationService(repository,
+            new() { MappingApproved = true, DeploymentNamespace = new string('a', 65) });
+        Assert.Null(await tooLong.Authorize(Principal(), 73, DocumentGatewayAction.Read, default));
+        Assert.Empty(stub.Validations);
+
+        stub.Tenants = [new TenantSummary
+        {
+            TenantId = long.MaxValue, TenantStatusCode = "ACTIVE", MembershipStatusCode = "ACTIVE"
+        }];
+        var valid = new DocumentGatewayAuthorizationService(repository,
+            new() { MappingApproved = true, DeploymentNamespace = new string('a', 64) });
+        var result = await valid.Authorize(Principal(long.MaxValue.ToString()), long.MaxValue,
+            DocumentGatewayAction.Read, default);
+        Assert.NotNull(result);
+        Assert.True(result.TenantReference.Length < 128);
+        Assert.True(result.ActorReference.Length < 128);
+    }
+
+    [Fact]
+    public async Task InstallationsSharingCoreHaveDistinctReferencesForTheSameNumericIds()
+    {
+        var (repository, _) = Repository();
+        var first = new DocumentGatewayAuthorizationService(repository,
+            new() { MappingApproved = true, DeploymentNamespace = "installation-a" });
+        var second = new DocumentGatewayAuthorizationService(repository,
+            new() { MappingApproved = true, DeploymentNamespace = "installation-b" });
+        var firstReferences = await first.Authorize(Principal(), 73, DocumentGatewayAction.Read, default);
+        var secondReferences = await second.Authorize(Principal(), 73, DocumentGatewayAction.Read, default);
+        Assert.NotEqual(firstReferences!.TenantReference, secondReferences!.TenantReference);
+        Assert.NotEqual(firstReferences.ActorReference, secondReferences.ActorReference);
     }
 
     [Theory]
@@ -92,6 +143,19 @@ public sealed class DocumentGatewayAuthorizationServiceTests
     }
 
     [Fact]
+    public async Task SessionRevokedAfterEarlierSuccessIsRevalidated()
+    {
+        var (repository, stub) = Repository();
+        var service = Service(repository, true);
+        Assert.NotNull(await service.Authorize(Principal(), 73, DocumentGatewayAction.Read, default));
+        stub.ValidationError = new InvalidOperationException("session revoked");
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.Authorize(Principal(), 73, DocumentGatewayAction.Read, default));
+        Assert.Equal(2, stub.Validations.Count);
+        Assert.Equal(1, stub.TenantReads);
+    }
+
+    [Fact]
     public async Task InvalidPrincipalTenantAndActionFailClosedWithoutDatabaseAccess()
     {
         var (repository, stub) = Repository();
@@ -105,7 +169,7 @@ public sealed class DocumentGatewayAuthorizationServiceTests
                 new Claim("sid", SessionId.ToString())], "test")),
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "41"), new Claim("sid", SessionId.ToString()),
                 new Claim("sid", Guid.NewGuid().ToString())], "test")),
-            new ClaimsPrincipal(new[] { Principal().Identity!, Principal().Identity! }.Cast<ClaimsIdentity>())
+            new ClaimsPrincipal(new[] { (ClaimsIdentity)Principal().Identity!, (ClaimsIdentity)Principal().Identity! })
         };
         foreach (var principal in invalidPrincipals)
             Assert.Null(await service.Authorize(principal, 73, DocumentGatewayAction.Read, default));
@@ -130,7 +194,10 @@ public sealed class DocumentGatewayAuthorizationServiceTests
         new(new ClaimsIdentity([new Claim("sub", userId), new Claim("sid", sessionId ?? SessionId.ToString())], "test"));
 
     private static DocumentGatewayAuthorizationService Service(IPlatformRepository repository, bool approved) =>
-        new(repository, new DocumentGatewayAuthorizationOptions { MappingApproved = approved });
+        new(repository, new DocumentGatewayAuthorizationOptions
+        {
+            MappingApproved = approved, DeploymentNamespace = "installation-1"
+        });
 
     private static (IPlatformRepository Repository, RepositoryStub Stub) Repository()
     {

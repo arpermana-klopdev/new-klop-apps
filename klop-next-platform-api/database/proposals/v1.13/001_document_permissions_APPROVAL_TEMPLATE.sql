@@ -4,7 +4,8 @@
 :setvar KLOP_APPROVAL_TICKET "UNSET"
 :setvar KLOP_APPLY_CHANGES "NO"
 
--- PROPOSAL ONLY: tenant document permission catalog, not a deployment instruction.
+-- v1.13 PROPOSAL ONLY: tenant document permission catalog, not a deployment instruction.
+-- The version identifies this additive proposal; it is not an applied migration.
 -- document.read: read document-related resources.
 -- document.upload: upload documents.
 -- document.group.manage: create or change document groups.

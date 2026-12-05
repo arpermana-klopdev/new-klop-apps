@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROPOSAL = ROOT / "database/proposals/document_permissions_APPROVAL_TEMPLATE.sql"
+PROPOSAL = ROOT / "database/proposals/v1.13/001_document_permissions_APPROVAL_TEMPLATE.sql"
 V110 = ROOT / "database/migrations/v1.10/003_tenant_permission_policy_APPROVAL_TEMPLATE.sql"
 
 

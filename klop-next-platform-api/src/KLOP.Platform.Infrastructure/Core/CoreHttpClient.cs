@@ -20,9 +20,11 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
     private readonly object _signingLock = new();
 
     public CoreHttpClient(IConfiguration configuration)
-        : this(configuration, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        : this(configuration, CreateHandler())
     {
     }
+
+    internal static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = false, UseCookies = false };
 
     internal CoreHttpClient(IConfiguration configuration, HttpMessageHandler handler)
     {
@@ -56,10 +58,11 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
                     throw new CoreClientConfigurationException();
                 }
                 key.ImportFromPem(privateKeyPem);
-                if (key.KeySize < 2048 || key.ExportParameters(true).D is null)
+                if (key.KeySize < 2048)
                 {
                     throw new CoreClientConfigurationException();
                 }
+                _ = key.SignData(ReadOnlySpan<byte>.Empty, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             }
             catch
             {
@@ -68,7 +71,10 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
             }
 
             _signingKey = key;
-            _httpClient = new HttpClient(handler, disposeHandler: true);
+            _httpClient = new HttpClient(handler, disposeHandler: true)
+            {
+                Timeout = TimeSpan.FromMinutes(2)
+            };
         }
         catch (Exception exception) when (exception is not CoreClientConfigurationException)
         {
@@ -92,7 +98,7 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
         CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage { Content = content, Method = method };
-        request.RequestUri = GetRequestUri(pathAndQuery);
+        request.RequestUri = GetRequestUri(method, pathAndQuery);
         request.Options.Set(PrivateRequestMarker, true);
         request.Headers.Add("X-API-Key", _apiKey);
         request.Headers.Add("X-Klop-Platform-Identity", Sign(identity));
@@ -143,10 +149,15 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
         {
             signature = _signingKey.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         }
-        return $"{input}.{Base64Url(signature)}";
+        var assertion = $"{input}.{Base64Url(signature)}";
+        if (assertion.Length > 8192)
+        {
+            throw new CoreClientConfigurationException();
+        }
+        return assertion;
     }
 
-    private Uri GetRequestUri(string pathAndQuery)
+    private Uri GetRequestUri(HttpMethod method, string pathAndQuery)
     {
         if (string.IsNullOrEmpty(pathAndQuery)
             || !pathAndQuery.StartsWith("/api/v1/", StringComparison.Ordinal)
@@ -157,7 +168,8 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
             throw new ArgumentException("Invalid Core request path.", nameof(pathAndQuery));
         }
 
-        var path = pathAndQuery.Split('?', 2)[0];
+        var parts = pathAndQuery.Split('?', 2);
+        var path = parts[0];
         foreach (var segment in path.Split('/'))
         {
             var decoded = Uri.UnescapeDataString(segment);
@@ -167,6 +179,11 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
             }
         }
 
+        if (!IsAllowedRoute(method, path, parts.Length == 2 ? parts[1] : null))
+        {
+            throw new ArgumentException("Unsupported Core request.", nameof(pathAndQuery));
+        }
+
         var uri = new Uri(_origin, pathAndQuery);
         if (!SameOrigin(_origin, uri) || !uri.AbsolutePath.StartsWith("/api/v1/", StringComparison.Ordinal))
         {
@@ -174,6 +191,50 @@ public sealed class CoreHttpClient : ICoreClient, IDisposable
         }
         return uri;
     }
+
+    private static bool IsAllowedRoute(HttpMethod method, string path, string? query)
+    {
+        var segments = path["/api/v1/".Length..].Split('/');
+        if (segments.Any(segment => !IsSafeSegment(segment)))
+        {
+            return false;
+        }
+
+        if (query is not null &&
+            !(method == HttpMethod.Get && segments.Length == 1 && segments[0] == "documents"
+              && query.StartsWith("groupId=", StringComparison.Ordinal)
+              && IsSafeSegment(query["groupId=".Length..])))
+        {
+            return false;
+        }
+
+        var get = method == HttpMethod.Get;
+        var post = method == HttpMethod.Post;
+        var put = method == HttpMethod.Put;
+        var delete = method == HttpMethod.Delete;
+        return segments switch
+        {
+            ["document-types"] => get,
+            ["document-groups"] => get || post,
+            ["document-groups", _] => get || put,
+            ["document-groups", _, "documents", _] => put || delete,
+            ["documents"] => get,
+            ["documents", "uploads"] => post,
+            ["documents", _] => get,
+            ["documents", _, "versions"] => get || post,
+            ["documents", _, "versions", var version] => get && IsVersion(version),
+            ["documents", _, "versions", var version, "reviews" or "content"] => get && IsVersion(version),
+            ["documents", _, "versions", var version, "review"] => post && IsVersion(version),
+            ["document-configurations", "effective", "UPLOAD_POLICY" or "REVIEW_POLICY", "default"] => get,
+            _ => false
+        };
+    }
+
+    private static bool IsSafeSegment(string value) =>
+        value.Length is > 0 and <= 128 && value.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    private static bool IsVersion(string value) => int.TryParse(value, out var version) && version > 0;
 
     private static Uri ParseOrigin(string? value)
     {

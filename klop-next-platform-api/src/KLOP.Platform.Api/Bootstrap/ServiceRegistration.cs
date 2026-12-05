@@ -3,7 +3,9 @@ using System.Threading.RateLimiting;
 using FluentValidation;
 using KLOP.Platform.Api;
 using KLOP.Platform.Application;
+using KLOP.Platform.Application.Core;
 using KLOP.Platform.Infrastructure;
+using KLOP.Platform.Infrastructure.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
@@ -118,6 +120,13 @@ public static class ServiceRegistration
         services.AddScoped<AuthenticationService>();
         services.AddScoped<TenantManagementService>();
         services.AddScoped<TenantPermissionDiscoveryService>();
+        services.AddSingleton(new DocumentGatewayAuthorizationOptions
+        {
+            MappingApproved = configuration.GetValue<bool>("DocumentGateway:MappingApproved"),
+            DeploymentNamespace = configuration["DocumentGateway:DeploymentNamespace"] ?? ""
+        });
+        services.AddScoped<DocumentGatewayAuthorizationService>();
+        services.AddSingleton<ICoreClient, DeferredCoreClient>();
         services.AddScoped<LegalTermsService>();
         services.AddScoped<LegalDocumentsService>();
         services.AddScoped<OnboardingService>();

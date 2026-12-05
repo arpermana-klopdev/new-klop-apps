@@ -14,7 +14,9 @@ public enum DocumentGatewayAction
 
 public sealed class DocumentGatewayAuthorizationOptions
 {
+    // Approval includes the permission mapping, atomic active-tenant enforcement, and a unique stable namespace.
     public bool MappingApproved { get; init; }
+    public string DeploymentNamespace { get; init; } = "";
 }
 
 public sealed record DocumentGatewayReferences(string TenantReference, string ActorReference);
@@ -36,7 +38,8 @@ public sealed class DocumentGatewayAuthorizationService(
             DocumentGatewayAction.Review => "document.review",
             _ => null
         };
-        if (!options.MappingApproved || tenantId <= 0 || permission is null || principal is null)
+        if (!options.MappingApproved || !ValidNamespace(options.DeploymentNamespace) ||
+            tenantId <= 0 || permission is null || principal is null)
             return null;
 
         var identities = principal.Identities.Where(identity => identity.IsAuthenticated).ToArray();
@@ -58,7 +61,11 @@ public sealed class DocumentGatewayAuthorizationService(
             return null;
 
         return new DocumentGatewayReferences(
-            $"platform:tenant:{tenantId.ToString(CultureInfo.InvariantCulture)}",
-            $"platform:user:{userId.ToString(CultureInfo.InvariantCulture)}");
+            $"platform:{options.DeploymentNamespace}:tenant:{tenantId.ToString(CultureInfo.InvariantCulture)}",
+            $"platform:{options.DeploymentNamespace}:user:{userId.ToString(CultureInfo.InvariantCulture)}");
     }
+
+    private static bool ValidNamespace(string? value) =>
+        value is { Length: >= 1 and <= 64 } &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_');
 }

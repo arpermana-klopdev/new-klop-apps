@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../klop-core-api/src/KLOP.Core.Api/Authentication/PlatformIdentityAssertionVerifier.cs" Link="CoreVerifier/PlatformIdentityAssertionVerifier.cs" />
+    <Compile Include="../../../klop-core-api/src/KLOP.Core.Api/Authentication/VerifiedPlatformIdentity.cs" Link="CoreVerifier/VerifiedPlatformIdentity.cs" />
+    <Using Include="Microsoft.Extensions.Configuration" />
     <ProjectReference Include="../../src/KLOP.Platform.Application/KLOP.Platform.Application.csproj" />
     <ProjectReference Include="../../src/KLOP.Platform.Api/KLOP.Platform.Api.csproj" />
     <ProjectReference Include="../../src/KLOP.Platform.Infrastructure/KLOP.Platform.Infrastructure.csproj" />
