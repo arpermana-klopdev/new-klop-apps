@@ -96,6 +96,24 @@ public sealed class ApiRouteContractTests
         "GET /api/v1/platform/notifications/settings/readiness",
         "GET /api/v1/tenants/mine",
         "GET /api/v1/tenants/{tenantId:long}/permissions",
+        "GET /api/v1/tenants/{tenantId:long}/document-types",
+        "GET /api/v1/tenants/{tenantId:long}/document-groups",
+        "POST /api/v1/tenants/{tenantId:long}/document-groups",
+        "GET /api/v1/tenants/{tenantId:long}/document-groups/{groupId}",
+        "PUT /api/v1/tenants/{tenantId:long}/document-groups/{groupId}",
+        "PUT /api/v1/tenants/{tenantId:long}/document-groups/{groupId}/documents/{documentId}",
+        "DELETE /api/v1/tenants/{tenantId:long}/document-groups/{groupId}/documents/{documentId}",
+        "GET /api/v1/tenants/{tenantId:long}/documents",
+        "GET /api/v1/tenants/{tenantId:long}/documents/capabilities",
+        "GET /api/v1/tenants/{tenantId:long}/documents/upload-policy",
+        "POST /api/v1/tenants/{tenantId:long}/documents/uploads",
+        "GET /api/v1/tenants/{tenantId:long}/documents/{documentId}",
+        "GET /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions",
+        "POST /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions",
+        "GET /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions/{versionNumber:int}",
+        "GET /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions/{versionNumber:int}/reviews",
+        "GET /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions/{versionNumber:int}/content",
+        "POST /api/v1/tenants/{tenantId:long}/documents/{documentId}/versions/{versionNumber:int}/review",
         "POST /api/v1/tenants/",
         "POST /api/v1/tenants/{tenantId:long}/invitations",
         "POST /api/v1/tenants/memberships/{membershipId:long}/accept",
@@ -112,7 +130,7 @@ public sealed class ApiRouteContractTests
 
         Assert.Equal(ExpectedRoutes.Select(NormalizeEndpointKey).Order(StringComparer.Ordinal),
             endpoints.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(73, endpoints.Count);
+        Assert.Equal(91, endpoints.Count);
 
         var anonymousRoutes = ExpectedRoutes.Where(route =>
             route.StartsWith("GET /health/", StringComparison.Ordinal) ||
