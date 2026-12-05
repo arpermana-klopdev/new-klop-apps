@@ -42,7 +42,7 @@ type InviteFormValues = z.infer<typeof inviteSchema>;
 
 export function TenantsPage() {
   const queryClient = useQueryClient();
-  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: getMyTenants });
+  const tenantsQuery = useQuery({ queryKey: ["tenants"], queryFn: ({ signal }) => getMyTenants(signal) });
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteTenantId, setInviteTenantId] = useState<number | string | null>(null);
   const [search, setSearch] = useState("");

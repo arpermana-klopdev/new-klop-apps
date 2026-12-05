@@ -12,6 +12,11 @@ describe("portal module registry", () => {
       id: "audit-logs",
       availability: "coming-soon",
     });
+    expect(moduleForRoute("/documents")).toMatchObject({
+      id: "documents",
+      label: "Documents",
+      availability: "coming-soon",
+    });
     expect(moduleForRoute("/not-registered")).toBeUndefined();
   });
 

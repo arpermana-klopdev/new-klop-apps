@@ -24,6 +24,7 @@ const pageNames: Record<string, string> = {
   "/registrations": "Registrations",
   "/registrations/personal": "PERSONAL Registrations",
   "/registrations/organization": "ORGANIZATION Registrations",
+  "/documents": "Documents",
   "/platform-setup": "Platform Setup",
   "/platform-setup/registration": "Registration Setup",
   "/platform-setup/legal-documents": "Legal Documents",
