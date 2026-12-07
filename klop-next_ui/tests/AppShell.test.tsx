@@ -68,7 +68,7 @@ describe("AppShell", () => {
     expect(await screen.findByRole("link", { name: "Registration Center" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Platform Setup" })).toHaveAttribute("href", "/platform-setup");
     expect(screen.getByRole("link", { name: "Core Setup" })).toHaveAttribute("href", "/core-setup");
-    expect(screen.getByRole("link", { name: "My Tenants" })).toHaveAttribute("href", "/tenants");
+    expect(screen.queryByRole("link", { name: "My Tenants" })).not.toBeInTheDocument();
     for (const label of [
       "Tenant Management",
       "User Management",
@@ -102,6 +102,7 @@ describe("AppShell", () => {
     renderShell();
 
     fireEvent.click(screen.getByRole("button", { name: /Ada Lovelace/ }));
+    expect(screen.getByRole("link", { name: "Tenant workspaces" })).toHaveAttribute("href", "/tenants");
     expect(screen.getByRole("link", { name: "My Profile" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Account Settings" })).toHaveAttribute("href", "/settings#appearance");
     expect(screen.queryByRole("link", { name: /Notifications/ })).not.toBeInTheDocument();

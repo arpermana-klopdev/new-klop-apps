@@ -295,6 +295,13 @@ export function AppShell() {
                     </p>
                   </div>
                   <Link
+                    to="/tenants"
+                    className="block rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-800"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Tenant workspaces
+                  </Link>
+                  <Link
                     to="/settings"
                     className="mt-1 block rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-800"
                     onClick={() => setMenuOpen(false)}

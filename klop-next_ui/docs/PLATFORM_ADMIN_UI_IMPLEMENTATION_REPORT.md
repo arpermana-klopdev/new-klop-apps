@@ -159,3 +159,34 @@ Run only with an owner-authorized local account and approved environment. Do not
 - Confirm backend permission names, denial behavior, database dependencies, stored-procedure mapping, concurrency/audit semantics, and safe response fields for every new capability.
 - Complete owner-authorized runtime verification and manual UAT. This report does not claim full-stack acceptance, production readiness, or a full MVP PASS.
 - The feature branch `copilot/platform-admin-ui-enhancement` was pushed. Draft PR creation was attempted through both `gh pr create` and the GitHub REST API, but GitHub rejected both because the active CLI account is not a collaborator authorized to create pull requests. Issue #38 and PR #35 remain untouched. An authorized collaborator must create the draft PR from the pushed branch.
+
+## J. Issue #40 follow-up — navigation and management readiness
+
+The current repository HEAD is based on `ac2571b` (PR #39). The related draft PR #41 is this follow-up; no other open PR was identified as implementing the requested management APIs. Issue #40 has no additional comments.
+
+The Platform sidebar no longer includes the account-scoped “My Tenants” item. An authenticated profile-menu entry named “Tenant workspaces” still opens the existing `/tenants` route. The route and its existing API-backed tenant creation, invitation, and member-management flows are unchanged; they continue to use `/api/v1/tenants/mine` only for the signed-in user's memberships. There is no tenant context-switching contract in the current API, so this change does not invent or persist a selected-tenant context.
+
+Global Tenant Management, User Management, and Platform Administrators remain **BLOCKED**. The current API has no global tenant/user/administrator directory or detail endpoints and no corresponding stored procedures. `/api/v1/tenants/mine` is not a global directory and must not be used as one. Existing role/permission matrix and tenant membership endpoints are not substitutes for platform administrator or global account management.
+
+No new role, permission, grant, route, or mutation was introduced. The permission names and database grant decisions for the requested global directory and lifecycle features are not approved in the available contracts. Administrator assignment/revocation and tenant/user status actions must remain unavailable until their permission model, SQL procedures, audit behavior, and owner/last-administrator/self-escalation safeguards are approved. Do not execute SQL, create a test database, modify Core, or deploy as part of this follow-up.
+
+### Validation and manual UAT
+
+| Check | Result |
+|---|---|
+| `npm test` | PASS; 15 test files, 109 tests passed. |
+| `npm run build` | PASS; TypeScript build and Vite production build succeeded. Rollup emitted two upstream Zod annotation warnings. |
+| `dotnet test tests/KLOP.Platform.UnitTests/KLOP.Platform.UnitTests.csproj --configuration Release` | PASS; 263 tests passed, including route contracts. No API source changed. |
+| Authenticated live / management UAT | NOT RUN; no approved global management APIs, permission grants, or authorized runtime session are available. |
+
+No positive global-management workflow was exercised; the management features are not ready for operational UAT.
+
+When approved API contracts and an isolated test environment are available:
+
+1. Sign in as a personal user and an organization user; use “Tenant workspaces” and verify `/tenants` shows only each user's memberships, with existing authorized create, invite, and member flows intact.
+2. Open `/tenants` directly and verify the legacy route remains functional; confirm neither it nor `tenants/mine` is presented as a global directory.
+3. Verify the Platform sidebar has no “My Tenants” entry and the tenant workspace link remains available in the authenticated profile menu at desktop and mobile widths.
+4. With approved read permissions, verify global tenant search, filters, pagination, detail, and status are sourced from the Platform API; verify a caller without permission is denied on direct API and UI access.
+5. With approved read permissions, verify user directory/detail and membership overview exclude credentials, tokens, and other secrets; verify unauthorized and cross-tenant requests fail closed.
+6. Only after explicit mutation approval, verify tenant/user status actions and platform role assignment/revocation produce database audit records and honor owner/last-administrator, self-escalation, concurrency, and cross-tenant safeguards.
+7. Record API responses and audit outcomes using non-production test identities only. Do not attempt mutations against Development or Production data.
