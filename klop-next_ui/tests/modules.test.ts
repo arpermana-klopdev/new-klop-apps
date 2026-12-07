@@ -29,6 +29,7 @@ describe("portal module registry", () => {
     expect(platformIds).toContain("registrations");
     expect(platformIds).toContain("platform-setup");
     expect(platformIds).toContain("core-setup");
+    expect(platformIds).not.toContain("my-tenants");
     expect(platformIds).not.toContain("members");
     expect(organizationIds).toContain("members");
     expect(organizationIds).toContain("my-tenants");
@@ -36,6 +37,8 @@ describe("portal module registry", () => {
     expect(personalIds).toContain("profile");
     expect(personalIds).toContain("my-tenants");
     expect(personalIds).not.toContain("members");
+    expect(moduleRegistry.find((module) => module.id === "my-tenants"))
+      .toMatchObject({ route: "/tenants", sidebar: false });
   });
 
   it("keeps existing setup subroutes nested within the Configuration group", () => {

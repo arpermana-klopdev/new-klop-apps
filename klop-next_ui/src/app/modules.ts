@@ -265,11 +265,12 @@ export const moduleRegistry: readonly ModuleDescriptor[] = [
     label: "My Tenants",
     route: "/tenants",
     icon: Building2,
-    contexts: allContexts,
+    contexts: ["personal", "organization"],
     availability: "available",
     group: "Workspace",
     order: 10,
     description: "Account-scoped tenant workspaces returned by the existing API.",
+    sidebar: false,
   },
   {
     id: "members",
