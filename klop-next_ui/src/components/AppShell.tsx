@@ -25,6 +25,7 @@ const pageNames: Record<string, string> = {
   "/registrations/personal": "PERSONAL Registrations",
   "/registrations/organization": "ORGANIZATION Registrations",
   "/platform-setup": "Platform Setup",
+  "/core-setup": "Core Setup",
   "/platform-setup/registration": "Registration Setup",
   "/platform-setup/legal-documents": "Legal Documents",
   "/platform-setup/master-data": "Master Data",
@@ -32,16 +33,31 @@ const pageNames: Record<string, string> = {
   "/platform-setup/notifications": "Notifications",
   "/platform-setup/access-approval": "Role & Permission Matrix",
   "/tenants": "Tenants",
+  "/platform/tenants": "Tenant Management",
+  "/platform/administrators": "Platform Administrators",
   "/members": "Members & roles",
   "/settings": "Profile & settings",
-  "/users": "User directory",
-  "/audit-logs": "Audit logs",
-  "/security-logs": "Security logs",
+  "/users": "User Management",
+  "/processing-monitor": "Processing Monitor",
+  "/system-health": "System Health",
+  "/audit-logs": "Audit Logs",
+  "/security-logs": "Security Logs",
 };
 
 const navigationModules = moduleRegistry
-  .filter((module) => module.group === "Platform" && module.route !== null && module.sidebar !== false)
+  .filter((module) =>
+    ["Platform administration", "Configuration", "Operations & Monitoring", "Workspace"].includes(module.group) &&
+    module.route !== null &&
+    module.sidebar !== false,
+  )
   .sort((left, right) => left.order - right.order);
+
+const navigationGroups = [
+  "Platform administration",
+  "Configuration",
+  "Operations & Monitoring",
+  "Workspace",
+] as const;
 
 function Sidebar({
   close,
@@ -75,32 +91,51 @@ function Sidebar({
       </Link>
       <div className="mx-4 border-t border-slate-100 dark:border-slate-800" />
       <nav aria-label="Platform administration" className="flex-1 overflow-y-auto px-3 py-6">
-        <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-          Platform administration
-        </p>
-        <div className="space-y-1">
-          {visibleNavigationModules.map(({ id, label, route, icon: Icon, availability }) => (
-            <NavLink
-              key={id}
-              to={route!}
-              end={route === "/"}
-              className={navClass}
-              onClick={close}
-            >
-              <Icon aria-hidden="true" className="size-[18px] shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-              {availability === "coming-soon" && (
-                <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                  Soon
-                </span>
-              )}
-            </NavLink>
-          ))}
-          {registrationPermissionError && (
-            <p role="alert" className="px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-              Registration access could not be verified. Reload the page to retry.
-            </p>
-          )}
+        <div className="space-y-6">
+          {navigationGroups.map((group) => {
+            const groupModules = visibleNavigationModules.filter((module) => module.group === group);
+            if (groupModules.length === 0) return null;
+            return (
+              <section key={group} aria-label={group}>
+                <p className="mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
+                  {group}
+                </p>
+                <div className="space-y-1">
+                  {groupModules.map(({ id, label, route, icon: Icon, availability }) =>
+                    availability === "coming-soon" ? (
+                      <div
+                        key={id}
+                        aria-disabled="true"
+                        className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 dark:text-slate-600"
+                      >
+                        <Icon aria-hidden="true" className="size-[18px] shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          Unavailable
+                        </span>
+                      </div>
+                    ) : (
+                      <NavLink
+                        key={id}
+                        to={route!}
+                        end={route === "/"}
+                        className={navClass}
+                        onClick={close}
+                      >
+                        <Icon aria-hidden="true" className="size-[18px] shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                      </NavLink>
+                    ),
+                  )}
+                  {group === "Platform administration" && registrationPermissionError && (
+                    <p role="alert" className="px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                      Registration access could not be verified. Reload the page to retry.
+                    </p>
+                  )}
+                </div>
+              </section>
+            );
+          })}
         </div>
       </nav>
     </div>

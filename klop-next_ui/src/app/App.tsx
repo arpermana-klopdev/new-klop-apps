@@ -41,6 +41,9 @@ const RegistrationDetailPage = lazy(() =>
 const PlatformSetupPage = lazy(() =>
   import("../features/setup/PlatformSetupPages").then((module) => ({ default: module.PlatformSetupPage })),
 );
+const CoreSetupPage = lazy(() =>
+  import("../features/setup/PlatformSetupPages").then((module) => ({ default: module.CoreSetupPage })),
+);
 const RegistrationSetupPage = lazy(() =>
   import("../features/setup/PlatformSetupPages").then((module) => ({ default: module.RegistrationSetupPage })),
 );
@@ -120,6 +123,8 @@ export function App() {
             <Route path="tenants/:tenantId/members" element={<MembersPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="platform/tenants" element={<UnavailablePage module="Tenant Management" />} />
+            <Route path="platform/administrators" element={<UnavailablePage module="Platform Administrators" />} />
             <Route element={<RegistrationPermissionGuard />}>
               <Route path="registrations" element={<RegistrationCenterPage />} />
               <Route path="registrations/personal" element={<PersonalRegistrationsPage />} />
@@ -127,17 +132,20 @@ export function App() {
               <Route path="registrations/:type/:id" element={<RegistrationDetailPage />} />
             </Route>
             <Route path="platform-setup" element={<PlatformSetupPage />} />
+            <Route path="core-setup" element={<CoreSetupPage />} />
             <Route path="platform-setup/registration" element={<RegistrationSetupPage />} />
             <Route path="platform-setup/legal-documents" element={<LegalDocumentsPage />} />
             <Route path="platform-setup/master-data" element={<MasterDataSetupPage />} />
             <Route path="platform-setup/system-configuration" element={<SystemConfigurationPage />} />
             <Route path="platform-setup/notifications" element={<NotificationsSetupPage />} />
             <Route path="platform-setup/access-approval" element={<AccessApprovalPage />} />
-            <Route path="users" element={<UnavailablePage module="User directory" />} />
+            <Route path="users" element={<UnavailablePage module="User Management" />} />
             <Route path="master-data" element={<Navigate to="/platform-setup/master-data" replace />} />
             <Route path="configuration" element={<Navigate to="/platform-setup/system-configuration" replace />} />
-            <Route path="audit-logs" element={<UnavailablePage module="Audit logs" />} />
-            <Route path="security-logs" element={<UnavailablePage module="Security logs" />} />
+            <Route path="processing-monitor" element={<UnavailablePage module="Processing Monitor" />} />
+            <Route path="system-health" element={<UnavailablePage module="System Health" />} />
+            <Route path="audit-logs" element={<UnavailablePage module="Audit Logs" />} />
+            <Route path="security-logs" element={<UnavailablePage module="Security Logs" />} />
             <Route path="notifications" element={<Navigate to="/platform-setup/notifications" replace />} />
           </Route>
         </Route>

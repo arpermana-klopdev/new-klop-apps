@@ -58,24 +58,34 @@ describe("AppShell", () => {
     });
   });
 
-  it("uses the shared brand, permission-aware navigation, theme control, and authenticated profile", async () => {
+  it("uses grouped navigation and keeps unsupported platform modules non-interactive", async () => {
     renderShell();
 
     expect(screen.getByAltText("KLOP Next – One Portal")).toBeInTheDocument();
     const navigation = screen.getByRole("navigation", { name: "Platform administration" });
     expect(navigation).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Registrations" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tenants" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /User directory/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Registration Center" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Platform Setup" })).toHaveAttribute("href", "/platform-setup");
+    expect(screen.getByRole("link", { name: "Core Setup" })).toHaveAttribute("href", "/core-setup");
+    expect(screen.getByRole("link", { name: "My Tenants" })).toHaveAttribute("href", "/tenants");
+    for (const label of [
+      "Tenant Management",
+      "User Management",
+      "Platform Administrators",
+      "Processing Monitor",
+      "System Health",
+      "Audit Logs",
+      "Security Logs",
+    ]) {
+      expect(screen.getByText(label).closest("[aria-disabled='true']")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("region", { name: "Configuration" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Operations & Monitoring" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Platform Setup/ })).toHaveAttribute("href", "/platform-setup");
-    expect(screen.queryByRole("link", { name: /Master data/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /^Configuration/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Audit logs/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Security logs/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Members & roles" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "My Profile" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Notifications/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Switch to dark theme" })).toBeInTheDocument();
     expect(screen.getByText("Data and authorization provided by KLOP PLATFORM API")).toBeInTheDocument();
   });
@@ -85,7 +95,7 @@ describe("AppShell", () => {
     renderShell();
 
     await vi.waitFor(() => expect(getRegistrationPermissions).toHaveBeenCalledOnce());
-    expect(screen.queryByRole("link", { name: "Registrations" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registration Center" })).not.toBeInTheDocument();
   });
 
   it("preserves logout through the authenticated identity menu", async () => {
