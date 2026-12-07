@@ -172,6 +172,74 @@ export function PlatformSetupPage() {
   );
 }
 
+const coreSetupSections = [
+  {
+    title: "Document Configuration",
+    priority: true,
+    items: ["Document Types", "Upload Policy", "Review Policy", "Document Management Configuration"],
+  },
+  {
+    title: "Processing Configuration",
+    priority: false,
+    items: [
+      "Processing Profiles",
+      "OCR Configuration",
+      "AI Configuration",
+      "Prompt Management",
+      "Canonical Schema",
+      "Validation Rules",
+      "Excel Templates",
+      "Excel Mapping",
+      "Processing Workflow",
+    ],
+  },
+  {
+    title: "Service Configuration",
+    priority: false,
+    items: ["AWS S3 document storage", "Azure Document Intelligence", "Azure AI", "Service readiness"],
+  },
+] as const;
+
+export function CoreSetupPage() {
+  return (
+    <>
+      <PageHeading
+        eyebrow="Platform administration / Configuration"
+        title="Core Setup"
+        description="A structured entry point for future Core configuration through the KLOP Platform API."
+      />
+      <Notice kind="info">
+        Core configuration is unavailable until authorized Platform API gateway contracts are published. The browser does not connect directly to Core API or external services.
+      </Notice>
+      <section aria-label="Core Setup modules" className="mt-5 grid gap-4 xl:grid-cols-3">
+        {coreSetupSections.map(({ title, priority, items }) => (
+          <section
+            key={title}
+            aria-label={title}
+            className="rounded-xl border border-slate-200 bg-white p-5 shadow-soft dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold">{title}</h2>
+              {priority && <StatusBadge value="Initial priority" />}
+            </div>
+            <ul className="space-y-2">
+              {items.map((item) => (
+                <li
+                  key={item}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 px-3 py-2.5 text-xs dark:border-slate-800"
+                >
+                  <span className="text-slate-700 dark:text-slate-200">{item}</span>
+                  <span className="shrink-0 text-[10px] font-semibold text-slate-500">Unavailable</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </section>
+    </>
+  );
+}
+
 export function RegistrationSetupPage() {
   const policyQuery = useQuery({
     queryKey: ["platform-setup", "registration-policy"],

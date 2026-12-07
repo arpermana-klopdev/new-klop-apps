@@ -9,6 +9,7 @@ import { getCurrentTerms } from "../src/api/legal";
 import { ApiRequestError } from "../src/api/client";
 import { getOrganizationTypes, getTenantTypes } from "../src/api/tenants";
 import {
+  CoreSetupPage,
   MasterDataSetupPage,
   PlatformSetupPage,
   RegistrationSetupPage,
@@ -76,6 +77,21 @@ describe("Platform Setup foundation", () => {
 
     await waitFor(() => expect(getRolePermissionMatrixAccess).toHaveBeenCalledOnce());
     expect(screen.queryByRole("link", { name: /Role & Permission Matrix/ })).not.toBeInTheDocument();
+  });
+
+  it("prepares Core Setup sections without enabling unsupported configuration", () => {
+    renderWithProviders(<CoreSetupPage />);
+
+    expect(screen.getByRole("heading", { name: "Core Setup" })).toBeInTheDocument();
+    const documentConfiguration = screen.getByRole("region", { name: "Document Configuration" });
+    expect(within(documentConfiguration).getByText("Document Types")).toBeInTheDocument();
+    expect(within(documentConfiguration).getByText("Upload Policy")).toBeInTheDocument();
+    expect(within(documentConfiguration).getByText("Review Policy")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Processing Configuration" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Service Configuration" })).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(10);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText(/browser does not connect directly to Core API/)).toBeInTheDocument();
   });
 
   it("shows effective policy and the actual published Terms for each registration scope", async () => {

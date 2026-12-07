@@ -4,11 +4,15 @@ import { moduleRegistry } from "../../app/modules";
 import { Button, PageHeading } from "../../components/ui";
 
 const missingDependencies: Record<string, string> = {
-  "User directory": "User search, listing, and administration are not provided by the current API.",
+  "Tenant Management": "A global tenant directory, details, membership summary, and tenant lifecycle APIs are not provided by the current API.",
+  "User Management": "Global user search, listing, details, and account lifecycle APIs are not provided by the current API.",
+  "Platform Administrators": "Administrator directory, role assignment, invitation, lifecycle, and activity APIs are not provided by the current API.",
   "Master data": "Only organization types are exposed; generic master-data discovery is not available.",
   Configuration: "Configuration listing and editing are not provided by the current API.",
-  "Audit logs": "Audit event search is not provided by the current API.",
-  "Security logs": "Security event history is not provided by the current API.",
+  "Processing Monitor": "Processing batches, job status, and history are not provided by the current API.",
+  "System Health": "Authorized dependency and service readiness data are not provided by the current API.",
+  "Audit Logs": "Audit event search is not provided by the current API.",
+  "Security Logs": "Security event history is not provided by the current API.",
   Notifications: "Notification delivery and history are not provided by the current API.",
 };
 
