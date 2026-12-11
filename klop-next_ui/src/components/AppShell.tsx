@@ -21,6 +21,7 @@ import { Button, Notice } from "./ui";
 
 const pageNames: Record<string, string> = {
   "/": "Overview",
+  "/workspace": "My Workspace",
   "/registrations": "Registrations",
   "/registrations/personal": "PERSONAL Registrations",
   "/registrations/organization": "ORGANIZATION Registrations",
@@ -157,6 +158,8 @@ export function AppShell() {
   const pageName = location.pathname.startsWith("/registrations/personal/") ||
     location.pathname.startsWith("/registrations/organization/")
     ? "Registration detail"
+    : location.pathname.endsWith("/documents")
+    ? "Document Management"
     : location.pathname.endsWith("/members")
     ? "Members & roles"
     : pageNames[location.pathname] ?? moduleForRoute(location.pathname)?.label ?? "Portal";
@@ -243,7 +246,11 @@ export function AppShell() {
             </button>
             <div className="hidden min-w-0 items-center gap-2 text-sm sm:flex">
               <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                Platform
+                {location.pathname === "/workspace" || location.pathname === "/tenants"
+                  ? "My workspace"
+                  : location.pathname.startsWith("/tenants/")
+                    ? "Tenant workspace"
+                    : "Platform"}
               </span>
               <span aria-hidden="true" className="text-slate-300">/</span>
               <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
@@ -294,6 +301,13 @@ export function AppShell() {
                       {emailVerified ? "Email verified" : "Email not verified"}
                     </p>
                   </div>
+                  <Link
+                    to="/workspace"
+                    className="mt-1 block rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-800"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    My Workspace
+                  </Link>
                   <Link
                     to="/settings"
                     className="mt-1 block rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-slate-800"

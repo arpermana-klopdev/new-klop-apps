@@ -83,3 +83,9 @@ The future document-management contract must support:
 - A server-recorded consent event associated with the pending registration/user reference, registration type/intent, Terms Document ID, accepted version, and server-generated acceptance timestamp. The event must be immutable and auditable, including the applicable document version and evidence of the explicit action.
 
 This is a proposal only. No route names or request fields are assumed, and the existing `POST /api/v1/auth/register` contract remains unchanged. The backend must approve and publish its document-management and consent-enforcement contracts before frontend loading or production registration enforcement can be enabled.
+
+## Current UI development reconciliation
+
+The route/service inventory in `UI_API_INTEGRATION_MATRIX.md` is the current frontend implementation map for this checkout. The `openapi.yaml` operation count above describes that checked-in snapshot, not an exhaustive inventory of endpoint mappings currently present in Platform API source; endpoint availability, authorization, and deployment must be reconciled against source and the actual target environment before integration.
+
+Core API source currently contains tenant-scoped document type/group/document/version/review/upload/configuration routes. The Platform API does not expose a corresponding browser-facing document gateway or identity-forwarding contract in this checkout. The portal therefore must not call Core directly, and those Core routes are not marked as Platform API AVAILABLE for this UI.

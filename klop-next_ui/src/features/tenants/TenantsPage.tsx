@@ -178,13 +178,22 @@ export function TenantsPage() {
                       <td className="px-5 py-4 text-right">
                         <div className="inline-flex items-center gap-2">
                           {tenant.tenantId !== undefined && (
-                            <Link
-                              to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/members`}
-                              aria-label={`Manage members & roles for ${tenant.displayName ?? "tenant"}`}
-                              className="rounded-lg px-2 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-blue-300 dark:hover:bg-slate-800"
-                            >
-                              Members &amp; roles
-                            </Link>
+                            <>
+                              <Link
+                                to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/members`}
+                                aria-label={`Manage members & roles for ${tenant.displayName ?? "tenant"}`}
+                                className="rounded-lg px-2 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-blue-300 dark:hover:bg-slate-800"
+                              >
+                                Members &amp; roles
+                              </Link>
+                              <Link
+                                to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/documents`}
+                                aria-label={`Open Document Management for ${tenant.displayName ?? "tenant"}`}
+                                className="rounded-lg px-2 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-blue-300 dark:hover:bg-slate-800"
+                              >
+                                Documents
+                              </Link>
+                            </>
                           )}
                           <Button
                             size="sm"
@@ -231,13 +240,22 @@ export function TenantsPage() {
                     <UsersRound className="size-3.5" /> Invite existing user
                   </Button>
                   {tenant.tenantId !== undefined && (
-                    <Link
-                      to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/members`}
-                      aria-label={`Manage members & roles for ${tenant.displayName ?? "tenant"}`}
-                      className="mt-2 flex min-h-9 items-center justify-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      Manage members &amp; roles
-                    </Link>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <Link
+                        to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/members`}
+                        aria-label={`Manage members & roles for ${tenant.displayName ?? "tenant"}`}
+                        className="flex min-h-9 items-center justify-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Members &amp; roles
+                      </Link>
+                      <Link
+                        to={`/tenants/${encodeURIComponent(String(tenant.tenantId))}/documents`}
+                        aria-label={`Open Document Management for ${tenant.displayName ?? "tenant"}`}
+                        className="flex min-h-9 items-center justify-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Documents
+                      </Link>
+                    </div>
                   )}
                 </article>
               ))}
