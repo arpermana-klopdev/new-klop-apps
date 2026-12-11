@@ -14,6 +14,12 @@ const LoginPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })),
 );
+const PersonalWorkspacePage = lazy(() =>
+  import("../features/dashboard/PersonalWorkspacePage").then((module) => ({ default: module.PersonalWorkspacePage })),
+);
+const DocumentManagementPage = lazy(() =>
+  import("../features/documents/DocumentManagementPage").then((module) => ({ default: module.DocumentManagementPage })),
+);
 const TenantsPage = lazy(() =>
   import("../features/tenants/TenantsPage").then((module) => ({ default: module.TenantsPage })),
 );
@@ -119,7 +125,9 @@ export function App() {
         <Route element={<RequireAuthentication />}>
           <Route element={<AppShell />}>
             <Route index element={<DashboardPage />} />
+            <Route path="workspace" element={<PersonalWorkspacePage />} />
             <Route path="tenants" element={<TenantsPage />} />
+            <Route path="tenants/:tenantId/documents" element={<DocumentManagementPage />} />
             <Route path="tenants/:tenantId/members" element={<MembersPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="settings" element={<SettingsPage />} />

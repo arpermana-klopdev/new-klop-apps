@@ -54,6 +54,17 @@ export const moduleRegistry: readonly ModuleDescriptor[] = [
     description: "Platform overview and verified administration summaries.",
   },
   {
+    id: "personal-workspace",
+    label: "My Workspace",
+    route: "/workspace",
+    icon: LayoutDashboard,
+    contexts: ["personal", "organization"],
+    availability: "available",
+    group: "Workspace",
+    order: 5,
+    description: "Account-scoped tenant overview and links to existing profile and tenant features.",
+  },
+  {
     id: "tenants",
     label: "Tenant Management",
     route: "/platform/tenants",
